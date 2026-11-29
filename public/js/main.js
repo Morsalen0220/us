@@ -581,7 +581,7 @@
     const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/';
     if (cleanPath.startsWith('/admin') || cleanPath.startsWith('/api')) return;
 
-    const VIEW_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours per page per browser
+    const VIEW_TTL_MS = 30 * 60 * 1000; // 30 minutes session lock per page per browser
     const STORAGE_KEY = 'th_viewed_v1';
 
     function alreadyCountedRecently() {

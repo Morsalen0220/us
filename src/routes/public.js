@@ -101,7 +101,7 @@ function detectCountryAndRegion(req) {
 }
 
 const BOT_UA_RE = /(bot|crawl|spider|slurp|headless|lighthouse|pagespeed|gtmetrix|pingdom|curl|wget|python|facebookexternalhit|whatsapp|telegram|discord|preview|insomnia|postman)/i;
-const VIEW_DEDUP_TTL_SEC = 12 * 3600; // 12 hours per unique visitor + page
+const VIEW_DEDUP_TTL_SEC = 30 * 60; // 30 minutes session lock per unique visitor + page
 let lastDedupPruneAt = 0;
 
 const stmtGetViewDedup = db.prepare('SELECT expires_at FROM view_dedup WHERE dedup_key = ? AND expires_at > ? LIMIT 1');
