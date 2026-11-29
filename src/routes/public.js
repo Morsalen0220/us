@@ -58,8 +58,10 @@ function withCache(ttlMs = CACHE_20M, contentType = 'text/html; charset=utf-8') 
     const cacheKey = req.originalUrl;
     const hit = pageCache.get(cacheKey);
     if (hit !== null) {
-      res.setHeader('X-Cache', 'HIT');
-      res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=86400, stale-while-revalidate=3600');
+      res.setHeader('X-Origin-Cache', 'HIT');
+      res.setHeader('X-Accel-Expires', '0');
+      res.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600');
+      res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=0, must-revalidate');
       res.type(contentType);
       return res.send(hit);
     }
@@ -67,8 +69,10 @@ function withCache(ttlMs = CACHE_20M, contentType = 'text/html; charset=utf-8') 
     res.send = (body) => {
       if (res.statusCode === 200 && typeof body === 'string') {
         pageCache.set(cacheKey, body, ttlMs);
-        res.setHeader('X-Cache', 'MISS');
-        res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=86400, stale-while-revalidate=3600');
+        res.setHeader('X-Origin-Cache', 'MISS');
+        res.setHeader('X-Accel-Expires', '0');
+        res.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600');
+        res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=0, must-revalidate');
       }
       return origSend(body);
     };
@@ -1334,8 +1338,10 @@ router.get('/sitemap.xml', (req, res) => {
     authors,
     latestBriefingAt: latestBriefing?.created_at || posts[0]?.updated_at || posts[0]?.published_at || ''
   });
-  res.setHeader('X-Cache', 'DIRECT');
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=600');
+  res.setHeader('X-Origin-Cache', 'DIRECT');
+  res.setHeader('X-Accel-Expires', '0');
+  res.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=3600, stale-while-revalidate=600');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=0, must-revalidate');
   res.type('application/xml; charset=utf-8').send(xml);
 });
 
@@ -1352,8 +1358,10 @@ router.get(['/rss.xml', '/feed.xml'], (req, res) => {
     LIMIT 50
   `).all();
   res.setHeader('Link', `<${WEBSUB_HUB_URL}>; rel="hub", <${siteUrl}/rss.xml>; rel="self"`);
-  res.setHeader('X-Cache', 'DIRECT');
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=600');
+  res.setHeader('X-Origin-Cache', 'DIRECT');
+  res.setHeader('X-Accel-Expires', '0');
+  res.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=3600, stale-while-revalidate=600');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=0, must-revalidate');
   const xml = buildRssXml(siteUrl, posts, settings);
   res.type('application/rss+xml; charset=utf-8').send(xml);
 });
@@ -1373,8 +1381,10 @@ router.get('/llms.txt', (req, res) => {
     ORDER BY published_at DESC
     LIMIT 40
   `).all();
-  res.setHeader('X-Cache', 'DIRECT');
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=600');
+  res.setHeader('X-Origin-Cache', 'DIRECT');
+  res.setHeader('X-Accel-Expires', '0');
+  res.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=3600, stale-while-revalidate=600');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=0, must-revalidate');
   res.type('text/plain; charset=utf-8').send(buildLlmsTxt(siteUrl, settings, categories, posts));
 });
 
