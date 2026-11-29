@@ -102,7 +102,8 @@
   <% const hasGa = Boolean(settings.ga_measurement_id); %>
   <% const hasAdsense = Boolean(settings.ads_slots_visible === '1' && settings.ads_enabled === '1' && settings.adsense_publisher_id); %>
   <% if (hasGa) { %>
-  <link rel="dns-prefetch" href="https://www.googletagmanager.com">
+  <link rel="preconnect" href="https://www.googletagmanager.com" crossorigin>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=<%= settings.ga_measurement_id %>"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
@@ -118,36 +119,26 @@
   <% } %>
   <% if (hasAdsense) { %>
   <link rel="dns-prefetch" href="https://pagead2.googlesyndication.com">
-  <% } %>
-  <% if (hasGa || hasAdsense) { %>
   <script>
     (function () {
       var loaded = false;
-      function loadThirdParty() {
+      function loadAdsense() {
         if (loaded) return;
         loaded = true;
         ['scroll', 'pointerdown', 'mousemove', 'touchstart', 'keydown'].forEach(function (ev) {
-          window.removeEventListener(ev, loadThirdParty, { passive: true });
+          window.removeEventListener(ev, loadAdsense, { passive: true });
         });
-        <% if (hasGa) { %>
-        var gs = document.createElement('script');
-        gs.async = true;
-        gs.src = 'https://www.googletagmanager.com/gtag/js?id=<%= settings.ga_measurement_id %>';
-        document.head.appendChild(gs);
-        <% } %>
-        <% if (hasAdsense) { %>
         var as = document.createElement('script');
         as.async = true;
         as.crossOrigin = 'anonymous';
         as.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<%= settings.adsense_publisher_id %>';
         document.head.appendChild(as);
-        <% } %>
       }
       ['scroll', 'pointerdown', 'mousemove', 'touchstart', 'keydown'].forEach(function (ev) {
-        window.addEventListener(ev, loadThirdParty, { passive: true, once: true });
+        window.addEventListener(ev, loadAdsense, { passive: true, once: true });
       });
       window.addEventListener('load', function () {
-        setTimeout(loadThirdParty, 3200);
+        setTimeout(loadAdsense, 3200);
       }, { once: true });
     })();
   </script>

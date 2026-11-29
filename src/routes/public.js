@@ -1304,7 +1304,8 @@ router.use((req, res, next) => {
   next();
 });
 
-router.get('/sitemap.xml', withCache(CACHE_15M, 'application/xml; charset=utf-8'), (req, res) => {
+router.get('/sitemap.xml', (req, res) => {
+  publishDueScheduledPosts();
   const { siteUrl, categories } = res.locals;
   const posts = db.prepare(`
     SELECT slug, title, excerpt, meta_title, category_id, video_url, featured_image, featured_image_title, featured_image_caption, featured_image_description, featured_image_alt, is_featured, published_at, updated_at, created_at
@@ -1333,10 +1334,13 @@ router.get('/sitemap.xml', withCache(CACHE_15M, 'application/xml; charset=utf-8'
     authors,
     latestBriefingAt: latestBriefing?.created_at || posts[0]?.updated_at || posts[0]?.published_at || ''
   });
+  res.setHeader('X-Cache', 'DIRECT');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=600');
   res.type('application/xml; charset=utf-8').send(xml);
 });
 
-router.get(['/rss.xml', '/feed.xml'], withCache(CACHE_15M, 'application/rss+xml; charset=utf-8'), (req, res) => {
+router.get(['/rss.xml', '/feed.xml'], (req, res) => {
+  publishDueScheduledPosts();
   const { settings, siteUrl } = res.locals;
   const posts = db.prepare(`
     SELECT p.slug, p.title, p.meta_title, p.meta_description, p.excerpt, p.featured_image, p.published_at, p.updated_at, p.created_at,
@@ -1348,6 +1352,8 @@ router.get(['/rss.xml', '/feed.xml'], withCache(CACHE_15M, 'application/rss+xml;
     LIMIT 50
   `).all();
   res.setHeader('Link', `<${WEBSUB_HUB_URL}>; rel="hub", <${siteUrl}/rss.xml>; rel="self"`);
+  res.setHeader('X-Cache', 'DIRECT');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=600');
   const xml = buildRssXml(siteUrl, posts, settings);
   res.type('application/rss+xml; charset=utf-8').send(xml);
 });
@@ -1357,7 +1363,8 @@ router.get('/robots.txt', withCache(300_000, 'text/plain; charset=utf-8'), (req,
   res.type('text/plain; charset=utf-8').send(buildRobotsTxt(siteUrl, settings.robots_extra || ''));
 });
 
-router.get('/llms.txt', withCache(CACHE_15M, 'text/plain; charset=utf-8'), (req, res) => {
+router.get('/llms.txt', (req, res) => {
+  publishDueScheduledPosts();
   const { settings, siteUrl, categories } = res.locals;
   const posts = db.prepare(`
     SELECT slug, title, excerpt, meta_description
@@ -1366,6 +1373,8 @@ router.get('/llms.txt', withCache(CACHE_15M, 'text/plain; charset=utf-8'), (req,
     ORDER BY published_at DESC
     LIMIT 40
   `).all();
+  res.setHeader('X-Cache', 'DIRECT');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=600');
   res.type('text/plain; charset=utf-8').send(buildLlmsTxt(siteUrl, settings, categories, posts));
 });
 

@@ -73,6 +73,7 @@ export function collectUrlsForPostRecord(post, baseUrl) {
     `${base}/briefing`,
     `${base}/sitemap.xml`,
     `${base}/rss.xml`,
+    `${base}/feed.xml`,
     `${base}/llms.txt`
   ];
 
@@ -156,6 +157,8 @@ export function triggerSelectiveSectionPurge(paths = ['/']) {
       `${base}/`,
       `${base}/sitemap.xml`,
       `${base}/rss.xml`,
+      `${base}/feed.xml`,
+      `${base}/llms.txt`,
       ...paths.map((p) => (p.startsWith('http') ? p : `${base}${p.startsWith('/') ? p : `/${p}`}`))
     ];
 

@@ -544,16 +544,43 @@ let cachedSettings = null;
 let cachedRedirectMap = null;
 
 const stmtAllSettings = db.prepare('SELECT key, value FROM settings');
+const stmtGetCacheVersion = db.prepare("SELECT value FROM settings WHERE key = '__cache_version' LIMIT 1");
 const stmtUpsertSetting = db.prepare(`
   INSERT INTO settings (key, value) VALUES (?, ?)
   ON CONFLICT(key) DO UPDATE SET value = excluded.value
 `);
 const stmtAllRedirects = db.prepare('SELECT id, from_path, to_path, status_code FROM redirects');
 
+let lastSeenCacheVersion = stmtGetCacheVersion.get()?.value || '';
+
+function bumpCacheVersion() {
+  const nextVer = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  stmtUpsertSetting.run('__cache_version', nextVer);
+  lastSeenCacheVersion = nextVer;
+  cachedSettings = null;
+}
+
 pageCache.onClear(() => {
   cachedSettings = null;
   cachedRedirectMap = null;
 });
+
+pageCache.onBroadcastClear(() => {
+  try {
+    bumpCacheVersion();
+  } catch {}
+});
+
+export function syncWorkerCache() {
+  try {
+    const row = stmtGetCacheVersion.get();
+    const dbVer = row?.value || '';
+    if (dbVer !== lastSeenCacheVersion) {
+      lastSeenCacheVersion = dbVer;
+      pageCache.clearLocal();
+    }
+  } catch {}
+}
 
 export function getAllSettings() {
   if (cachedSettings !== null) return cachedSettings;
@@ -567,8 +594,14 @@ export function getAllSettings() {
 }
 
 export function setSetting(key, value) {
-  stmtUpsertSetting.run(String(key), String(value ?? ''));
+  const k = String(key);
+  stmtUpsertSetting.run(k, String(value ?? ''));
   cachedSettings = null;
+  if (k !== '__cache_version') {
+    try {
+      bumpCacheVersion();
+    } catch {}
+  }
 }
 
 export function getRedirectMap() {

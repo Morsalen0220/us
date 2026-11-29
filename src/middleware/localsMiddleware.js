@@ -1,4 +1,4 @@
-import { db, getAllSettings, safeJsonParse } from '../db/database.js';
+import { db, getAllSettings, safeJsonParse, syncWorkerCache } from '../db/database.js';
 import { SITE_URL } from '../config.js';
 import { parseCookies } from '../utils/auth.js';
 import { pageCache } from '../utils/cache.js';
@@ -70,6 +70,7 @@ export const REGIONS = [
 ];
 
 export function localsMiddleware(req, res, next) {
+  syncWorkerCache();
   const settings = getAllSettings();
   const siteUrl = (settings.site_url || SITE_URL || 'https://techhavenus.com').replace(/\/+$/, '');
   const isApi = req.path.startsWith('/api/') || req.path === '/api';
