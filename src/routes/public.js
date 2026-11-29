@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { db, publishDueScheduledPosts, safeJsonParse } from '../db/database.js';
+import { ADMIN_HINT_COOKIE } from '../middleware/authMiddleware.js';
 import { answerArticleQuestion } from '../utils/aiAssistant.js';
 import { pageCache } from '../utils/cache.js';
 import { ensureIndexNowKey, WEBSUB_HUB_URL } from '../utils/indexer.js';
@@ -98,18 +100,94 @@ function detectCountryAndRegion(req) {
   return { country, regionBucket };
 }
 
-function recordPageView(req, postId = null) {
-  try {
-    const { country, regionBucket } = detectCountryAndRegion(req);
-    const ref = String(req.headers.referer || '').slice(0, 240);
-    db.prepare(`
-      INSERT INTO page_views (path, post_id, country_code, region_bucket, referrer)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(req.path.slice(0, 200), postId, country, regionBucket, ref);
-  } catch {
-    // Non-blocking analytics
-  }
+const BOT_UA_RE = /(bot|crawl|spider|slurp|headless|lighthouse|pagespeed|gtmetrix|pingdom|curl|wget|python|facebookexternalhit|whatsapp|telegram|discord|preview|insomnia|postman)/i;
+const VIEW_DEDUP_TTL_SEC = 12 * 3600; // 12 hours per unique visitor + page
+let lastDedupPruneAt = 0;
+
+const stmtGetViewDedup = db.prepare('SELECT expires_at FROM view_dedup WHERE dedup_key = ? AND expires_at > ? LIMIT 1');
+const stmtUpsertViewDedup = db.prepare(`
+  INSERT INTO view_dedup (dedup_key, expires_at) VALUES (?, ?)
+  ON CONFLICT(dedup_key) DO UPDATE SET expires_at = excluded.expires_at
+`);
+const stmtPruneViewDedup = db.prepare('DELETE FROM view_dedup WHERE expires_at <= ?');
+const stmtPostIdBySlug = db.prepare("SELECT id FROM posts WHERE slug = ? AND status = 'published' LIMIT 1");
+const stmtIncrementPostViews = db.prepare('UPDATE posts SET views = views + 1 WHERE id = ?');
+const stmtInsertPageView = db.prepare(`
+  INSERT INTO page_views (path, post_id, country_code, region_bucket, referrer)
+  VALUES (?, ?, ?, ?, ?)
+`);
+
+function getClientIp(req) {
+  const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+  if (cfIp) return cfIp;
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  if (xff) return xff;
+  return String(req.ip || req.socket?.remoteAddress || '0.0.0.0').trim();
 }
+
+router.post('/api/track-view', (req, res) => {
+  // 1. Never count Admin or Editor views
+  const cookieHeader = String(req.headers.cookie || '');
+  if (req.user || cookieHeader.includes(`${ADMIN_HINT_COOKIE}=1`)) {
+    return res.status(204).end();
+  }
+
+  // 2. Ignore bots, crawlers, and browser speculative prefetches/prerenders
+  const ua = String(req.headers['user-agent'] || '').trim();
+  if (!ua || BOT_UA_RE.test(ua)) {
+    return res.status(204).end();
+  }
+  const purpose = String(req.headers['sec-purpose'] || req.headers.purpose || '').toLowerCase();
+  if (purpose.includes('prefetch') || purpose.includes('prerender')) {
+    return res.status(204).end();
+  }
+
+  const rawPath = String(req.body?.path || '').split('?')[0].split('#')[0].trim();
+  if (!rawPath.startsWith('/') || rawPath.startsWith('/admin') || rawPath.startsWith('/api')) {
+    return res.status(204).end();
+  }
+  const cleanPath = (rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/').slice(0, 200);
+  const ref = String(req.body?.ref || req.headers.referer || '').slice(0, 240);
+  const { country, regionBucket } = detectCountryAndRegion(req);
+  const ip = getClientIp(req);
+  const dedupKey = crypto
+    .createHash('sha256')
+    .update(`${ip}|${ua.slice(0, 120)}|${cleanPath}`)
+    .digest('hex')
+    .slice(0, 28);
+
+  // Return 204 immediately (zero wait time for browser)
+  res.status(204).end();
+
+  setImmediate(() => {
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (nowSec - lastDedupPruneAt > 600) {
+        lastDedupPruneAt = nowSec;
+        stmtPruneViewDedup.run(nowSec);
+      }
+
+      // 3. Cross-worker 12-hour reload deduplication
+      if (stmtGetViewDedup.get(dedupKey, nowSec)) {
+        return;
+      }
+      stmtUpsertViewDedup.run(dedupKey, nowSec + VIEW_DEDUP_TTL_SEC);
+
+      const artMatch = cleanPath.match(/^\/article\/([a-z0-9-]+)$/i);
+      if (artMatch) {
+        const postMeta = stmtPostIdBySlug.get(artMatch[1]);
+        if (postMeta) {
+          stmtIncrementPostViews.run(postMeta.id);
+          stmtInsertPageView.run(cleanPath, postMeta.id, country, regionBucket, ref);
+        }
+      } else {
+        stmtInsertPageView.run(cleanPath, null, country, regionBucket, ref);
+      }
+    } catch {
+      // Non-blocking analytics
+    }
+  });
+});
 
 function getTrendingPosts(limit = 8) {
   return db.prepare(`
@@ -225,7 +303,6 @@ function buildAutoBriefings() {
 }
 
 router.get('/', withCache(CACHE_20M), (req, res) => {
-  setImmediate(() => recordPageView(req, null));
   const { settings, siteUrl } = res.locals;
   const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
   const perPage = 8;
@@ -332,20 +409,7 @@ router.get('/', withCache(CACHE_20M), (req, res) => {
   });
 });
 
-router.get('/article/:slug', (req, res, next) => {
-  const slugParam = req.params.slug;
-  setImmediate(() => {
-    try {
-      publishDueScheduledPosts();
-      const postMeta = db.prepare("SELECT id FROM posts WHERE slug = ? AND status = 'published' LIMIT 1").get(slugParam);
-      if (postMeta) {
-        db.prepare('UPDATE posts SET views = views + 1 WHERE id = ?').run(postMeta.id);
-        recordPageView(req, postMeta.id);
-      }
-    } catch {}
-  });
-  next();
-}, withCache(CACHE_30M), (req, res) => {
+router.get('/article/:slug', withCache(CACHE_30M), (req, res) => {
   const { settings, siteUrl, getRawAdHtml } = res.locals;
   const post = db.prepare(`
     ${BASE_POST_SELECT}

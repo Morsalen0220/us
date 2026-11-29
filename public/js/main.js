@@ -571,4 +571,86 @@
       if (anchor) maybePrefetch(anchor);
     }, { passive: true });
   }
+
+  // Lightweight Edge-Cache-Safe Real Visitor Beacon (0ms LCP/FCP impact, 12h reload dedup, Admin & Bot excluded)
+  (function initViewBeacon() {
+    if (navigator.webdriver) return;
+    if (/(?:^|;\s*)th_admin_hint=1(?:;|$)/.test(document.cookie || '')) return;
+
+    const rawPath = window.location.pathname || '/';
+    const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/';
+    if (cleanPath.startsWith('/admin') || cleanPath.startsWith('/api')) return;
+
+    const VIEW_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours per page per browser
+    const STORAGE_KEY = 'th_viewed_v1';
+
+    function alreadyCountedRecently() {
+      try {
+        const now = Date.now();
+        const map = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        if (map && typeof map === 'object' && map[cleanPath] && now - map[cleanPath] < VIEW_TTL_MS) {
+          return true;
+        }
+        const pruned = {};
+        const entries = Object.entries(map || {}).filter(([, ts]) => typeof ts === 'number' && now - ts < VIEW_TTL_MS);
+        for (const [k, ts] of entries.slice(-80)) {
+          pruned[k] = ts;
+        }
+        pruned[cleanPath] = now;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
+        return false;
+      } catch {
+        return false;
+      }
+    }
+
+    let sent = false;
+    function dispatchBeacon() {
+      if (sent) return;
+      if (document.prerendering) {
+        document.addEventListener('prerenderingchange', dispatchBeacon, { once: true });
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        document.addEventListener('visibilitychange', function onVis() {
+          if (document.visibilityState === 'visible') {
+            document.removeEventListener('visibilitychange', onVis);
+            dispatchBeacon();
+          }
+        });
+        return;
+      }
+      sent = true;
+      if (alreadyCountedRecently()) return;
+
+      const body = JSON.stringify({ path: cleanPath, ref: document.referrer || '' });
+      const send = () => {
+        try {
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon('/api/track-view', new Blob([body], { type: 'application/json' }));
+          } else {
+            fetch('/api/track-view', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body,
+              keepalive: true,
+              credentials: 'same-origin'
+            }).catch(() => {});
+          }
+        } catch {}
+      };
+
+      if ('requestIdleCallback' in window) {
+        window.requestIdleCallback(send, { timeout: 2000 });
+      } else {
+        setTimeout(send, 700);
+      }
+    }
+
+    if (document.readyState === 'complete') {
+      dispatchBeacon();
+    } else {
+      window.addEventListener('load', dispatchBeacon, { once: true });
+    }
+  })();
 })();

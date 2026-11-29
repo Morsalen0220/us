@@ -2,6 +2,7 @@ import { db } from '../db/database.js';
 import { createCsrfToken, parseCookies, verifyCsrfToken, verifySessionToken } from '../utils/auth.js';
 
 export const SESSION_COOKIE_NAME = 'th_session';
+export const ADMIN_HINT_COOKIE = 'th_admin_hint';
 
 export function attachAuth(req, res, next) {
   const cookies = parseCookies(req);
@@ -31,6 +32,14 @@ export function requireAdmin(req, res, next) {
       return res.status(401).json({ error: 'Authentication required' });
     }
     return res.redirect('/admin/login');
+  }
+  if (!String(req.headers.cookie || '').includes(`${ADMIN_HINT_COOKIE}=1`)) {
+    res.cookie(ADMIN_HINT_COOKIE, '1', {
+      httpOnly: false,
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+      path: '/'
+    });
   }
   next();
 }

@@ -122,6 +122,7 @@ app.use(localsMiddleware);
 // Prevent Cloudflare Edge Cache or browsers from ever caching Admin CMS, API endpoints, or logged-in views
 app.use((req, res, next) => {
   if (req.path.startsWith('/admin') || req.path.startsWith('/api') || req.user) {
+    res.setHeader('X-Accel-Expires', '0');
     res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.setHeader('CDN-Cache-Control', 'no-store');
     res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');

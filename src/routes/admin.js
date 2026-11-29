@@ -2,7 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { db, safeJsonParse, setSetting, syncPostTags } from '../db/database.js';
 import { NODE_ENV } from '../config.js';
-import { requireAdmin, SESSION_COOKIE_NAME, verifyCsrf } from '../middleware/authMiddleware.js';
+import { ADMIN_HINT_COOKIE, requireAdmin, SESSION_COOKIE_NAME, verifyCsrf } from '../middleware/authMiddleware.js';
 import adminExtendedRoutes from './adminExtended.js';
 import {
   checkLoginRateLimit,
@@ -95,11 +95,19 @@ router.post('/login', async (req, res) => {
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: '/'
   });
+  res.cookie(ADMIN_HINT_COOKIE, '1', {
+    httpOnly: false,
+    sameSite: 'lax',
+    secure: NODE_ENV === 'production' && req.secure,
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+    path: '/'
+  });
   return res.redirect('/admin');
 });
 
 router.post('/logout', requireAdmin, verifyCsrf, (req, res) => {
   res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+  res.clearCookie(ADMIN_HINT_COOKIE, { path: '/' });
   res.redirect('/admin/login');
 });
 
