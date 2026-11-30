@@ -13,6 +13,7 @@ import {
   unsubscribeFromProvider
 } from '../utils/newsletter.js';
 import { ensureVapidKeys } from '../utils/push.js';
+import { generateDevtoCoverPng } from '../utils/devto.js';
 import { buildPlatformShareLinks, generateSocialCardPng } from '../utils/social.js';
 import { buildVideoObjectJsonLd, parseYouTubeUrl } from '../utils/video.js';
 import {
@@ -529,6 +530,7 @@ router.get('/og/:slug.png', async (req, res) => {
   const cacheKey = `og:${slug}`;
   const cached = pageCache.get(cacheKey);
   if (cached && Buffer.isBuffer(cached)) {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     return res.send(cached);
@@ -544,6 +546,37 @@ router.get('/og/:slug.png', async (req, res) => {
   const category = post.category_name ? { name: post.category_name, accent_color: post.category_color } : null;
   const pngBuffer = await generateSocialCardPng(post, category, res.locals.settings);
   pageCache.set(cacheKey, pngBuffer, 300_000);
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.send(pngBuffer);
+});
+
+router.get('/devto-cover/:slug.png', async (req, res) => {
+  const slug = String(req.params.slug || '').trim();
+  const ver = String(req.query.v || '').slice(0, 20);
+  const cacheKey = `devto-cover:${slug}:${ver}`;
+  const cached = pageCache.get(cacheKey);
+  if (cached && Buffer.isBuffer(cached)) {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('X-Accel-Expires', '0');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(cached);
+  }
+
+  const post = db.prepare(`
+    ${BASE_POST_SELECT}
+    WHERE p.slug = ? AND p.status = 'published'
+    LIMIT 1
+  `).get(slug);
+  if (!post) return res.status(404).send('Not found');
+
+  const category = post.category_name ? { name: post.category_name, accent_color: post.category_color } : null;
+  const pngBuffer = await generateDevtoCoverPng(post, category, res.locals.settings);
+  pageCache.set(cacheKey, pngBuffer, 600_000);
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('X-Accel-Expires', '0');
   res.setHeader('Content-Type', 'image/png');
   res.setHeader('Cache-Control', 'public, max-age=86400');
   return res.send(pngBuffer);

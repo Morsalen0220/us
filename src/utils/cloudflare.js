@@ -82,6 +82,7 @@ export function collectUrlsForPostRecord(post, baseUrl) {
   if (post.slug) {
     urls.push(`${base}/article/${post.slug}`);
     urls.push(`${base}/og/${post.slug}.png`);
+    urls.push(`${base}/devto-cover/${post.slug}.png`);
   }
 
   if (post.category_id) {
