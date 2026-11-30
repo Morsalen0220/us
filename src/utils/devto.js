@@ -238,22 +238,15 @@ async function loadPostImageBuffer(featuredImage, baseUrl) {
 export async function generateDevtoCoverPng(post, category = null, settings = {}) {
   const W = 1000;
   const H = 420;
-  const cardW = 668;
-  const cardH = 376;
-  const cardX = Math.round((W - cardW) / 2); // 166
-  const cardY = Math.round((H - cardH) / 2); // 22
-  const accent = /^#[0-9a-fA-F]{6}$/.test(category?.accent_color || '') ? category.accent_color : '#2563EB';
-  const catShort = String(category?.name || 'TECH GUIDE')
-    .split('&')[0]
-    .trim()
-    .toUpperCase()
-    .slice(0, 14);
+  const cardW = 688;
+  const cardH = 387;
+  const cardX = Math.round((W - cardW) / 2); // 156
+  const cardY = Math.round((H - cardH) / 2); // 16
 
   const cfg = getDevtoConfig(settings);
   const srcBuffer = await loadPostImageBuffer(post.featured_image, cfg.baseUrl);
 
   if (!srcBuffer) {
-    // Fallback pure SVG 1000x420 dark framed card when an article has no featured image
     const safeTitle = escapeSvgText(String(post.meta_title || post.title || 'TechHaven US Guide').slice(0, 68));
     const fallbackSvg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -264,52 +257,36 @@ export async function generateDevtoCoverPng(post, category = null, settings = {}
     </linearGradient>
   </defs>
   <rect width="${W}" height="${H}" fill="url(#bg)"/>
-  <rect x="44" y="28" width="912" height="364" rx="18" fill="#0B1324" stroke="${accent}" stroke-width="2"/>
-  <text x="84" y="102" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="800" fill="#38BDF8" letter-spacing="1.5">TECHHAVEN US • ${escapeSvgText(catShort)}</text>
+  <rect x="44" y="28" width="912" height="364" rx="18" fill="#0B1324" stroke="#334155" stroke-width="1.5"/>
   <text x="84" y="218" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="38" font-weight="800" fill="#F8FAFC">${safeTitle}</text>
-  <text x="84" y="340" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#93C5FD">Read the complete guide at techhavenus.com</text>
 </svg>`;
     return sharp(Buffer.from(fallbackSvg, 'utf8')).png({ compressionLevel: 8 }).toBuffer();
   }
 
-  // 1. Blurred dark ambient background derived from the artwork itself
+  // 1. Clean blurred dark ambient background derived purely from the image itself (zero red tint)
   const blurredBgBuf = await sharp(srcBuffer)
     .resize(W, H, { fit: 'cover', position: 'centre' })
-    .modulate({ brightness: 0.28, saturation: 1.45 })
-    .blur(26)
+    .modulate({ brightness: 0.3, saturation: 1.35 })
+    .blur(28)
     .png()
     .toBuffer();
 
-  // 2. Backdrop vignette, subtle tech grid, glow aura & card drop-shadow
+  // 2. Smooth dark vignette + soft ambient drop-shadow behind the center card
   const backdropSvg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <defs>
-    <radialGradient id="edgeVig" cx="50%" cy="50%" r="72%">
-      <stop offset="45%" stop-color="#040812" stop-opacity="0.05"/>
-      <stop offset="100%" stop-color="#030712" stop-opacity="0.72"/>
+    <radialGradient id="edgeVig" cx="50%" cy="50%" r="74%">
+      <stop offset="48%" stop-color="#040812" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#020617" stop-opacity="0.68"/>
     </radialGradient>
-    <radialGradient id="auraL" cx="16%" cy="50%" r="38%">
-      <stop offset="0%" stop-color="${accent}" stop-opacity="0.32"/>
-      <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="auraR" cx="84%" cy="50%" r="38%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
-    </radialGradient>
-    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1" fill="#94A3B8" fill-opacity="0.14"/>
-    </pattern>
   </defs>
   <rect width="${W}" height="${H}" fill="url(#edgeVig)"/>
-  <rect width="${W}" height="${H}" fill="url(#dots)"/>
-  <rect width="${W}" height="${H}" fill="url(#auraL)"/>
-  <rect width="${W}" height="${H}" fill="url(#auraR)"/>
-  <rect x="${cardX - 5}" y="${cardY + 6}" width="${cardW + 10}" height="${cardH + 8}" rx="20" fill="#000000" fill-opacity="0.62"/>
+  <rect x="${cardX - 6}" y="${cardY + 6}" width="${cardW + 12}" height="${cardH + 8}" rx="20" fill="#000000" fill-opacity="0.58"/>
 </svg>`;
 
   // 3. Uncropped 16:9 center card with clean rounded corners
   const roundedMaskSvg = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${cardW}" height="${cardH}"><rect x="0" y="0" width="${cardW}" height="${cardH}" rx="15" ry="15" fill="#ffffff"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${cardW}" height="${cardH}"><rect x="0" y="0" width="${cardW}" height="${cardH}" rx="16" ry="16" fill="#ffffff"/></svg>`,
     'utf8'
   );
   const centerCardBuf = await sharp(srcBuffer)
@@ -318,47 +295,10 @@ export async function generateDevtoCoverPng(post, category = null, settings = {}
     .png()
     .toBuffer();
 
-  // 4. Foreground luminous neon frame + corner HUD brackets + sleek brand & hook pills
+  // 4. Subtle neutral frosted-glass hairline rim only (no side boxes, no red border)
   const frameOverlaySvg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <defs>
-    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.95"/>
-      <stop offset="50%" stop-color="${accent}" stop-opacity="0.75"/>
-      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0.95"/>
-    </linearGradient>
-    <linearGradient id="ctaGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#0284C7"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Outer soft glow + crisp inner rim around uncropped image -->
-  <rect x="${cardX - 1}" y="${cardY - 1}" width="${cardW + 2}" height="${cardH + 2}" rx="16" fill="none" stroke="url(#rimGrad)" stroke-width="2.2"/>
-  <rect x="${cardX + 3}" y="${cardY + 3}" width="${cardW - 6}" height="${cardH - 6}" rx="13" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
-
-  <!-- Futuristic corner accents -->
-  <path d="M ${cardX - 6} ${cardY + 22} L ${cardX - 6} ${cardY - 6} L ${cardX + 22} ${cardY - 6}" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M ${cardX + cardW - 22} ${cardY - 6} L ${cardX + cardW + 6} ${cardY - 6} L ${cardX + cardW + 6} ${cardY + 22}" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M ${cardX - 6} ${cardY + cardH - 22} L ${cardX - 6} ${cardY + cardH + 6} L ${cardX + 22} ${cardY + cardH + 6}" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M ${cardX + cardW - 22} ${cardY + cardH + 6} L ${cardX + cardW + 6} ${cardY + cardH + 6} L ${cardX + cardW + 6} ${cardY + cardH - 22}" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
-
-  <!-- Left wing top brand pill -->
-  <rect x="16" y="24" width="134" height="30" rx="15" fill="#0B1324" fill-opacity="0.86" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.2"/>
-  <circle cx="31" cy="39" r="4" fill="#38BDF8"/>
-  <text x="42" y="43" font-family="Inter, Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="800" fill="#F8FAFC" letter-spacing="0.8">TECHHAVEN US</text>
-
-  <!-- Left wing bottom category pill -->
-  <rect x="16" y="366" width="134" height="28" rx="14" fill="#0B1324" fill-opacity="0.82" stroke="#475569" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="83" y="384" text-anchor="middle" font-family="Inter, Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="10" font-weight="700" fill="#CBD5E1" letter-spacing="0.9">${escapeSvgText(catShort)}</text>
-
-  <!-- Right wing attractive hook CTA card -->
-  <rect x="850" y="162" width="134" height="96" rx="14" fill="#0B1324" fill-opacity="0.88" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="1.3"/>
-  <text x="917" y="187" text-anchor="middle" font-family="Inter, Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="9.5" font-weight="800" fill="#7DD3FC" letter-spacing="1.1">DEEP-DIVE</text>
-  <text x="917" y="203" text-anchor="middle" font-family="Inter, Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#CBD5E1" letter-spacing="0.6">STEP-BY-STEP</text>
-  <rect x="862" y="216" width="110" height="30" rx="15" fill="url(#ctaGrad)"/>
-  <text x="909" y="235" text-anchor="middle" font-family="Inter, Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="10.5" font-weight="800" fill="#FFFFFF" letter-spacing="0.6">FULL GUIDE</text>
-  <path d="M 951 235 L 959 227 M 953 227 L 959 227 L 959 233" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" rx="16" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.2"/>
 </svg>`;
 
   return sharp(blurredBgBuf)
@@ -384,7 +324,7 @@ export function buildDevtoArticlePayload(post, categorySlug = '', settings = {})
   const cleanHookMd = absolutizeMarkdownForDevto(rawHookMd, base);
   const headline = String(post.meta_title || post.title || '').trim();
   const description = String(post.meta_description || post.excerpt || post.subtitle || '').trim().slice(0, 155);
-  const verStamp = String(post.updated_at || post.published_at || '1').replace(/\D/g, '').slice(0, 14) || '1';
+  const verStamp = Math.floor(Date.now() / 1000);
   const mainImage = `${base}/devto-cover/${post.slug}.png?v=${verStamp}`;
 
   const bodyMarkdown = [
