@@ -282,10 +282,28 @@
 
         <!-- Social Auto-Posting & Web Push VAPID -->
         <section class="card">
-          <h2 style="margin:0 0 0.9rem;font-size:1.12rem;"><%- icon('megaphone', 19) %> Social Distribution &amp; Web Push VAPID</h2>
+          <h2 style="margin:0 0 0.9rem;font-size:1.12rem;"><%- icon('megaphone', 19) %> Dev.to Auto-Syndication, Social &amp; Web Push</h2>
           <form action="/admin/settings" method="POST">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <input type="hidden" name="section" value="social">
+
+            <div class="field" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:0.9rem;margin-bottom:1rem;">
+              <div style="font-weight:700;font-size:0.94rem;margin-bottom:0.35rem;">Dev.to Official API Auto-Publisher (Hook Teaser + Canonical Traffic Link)</div>
+              <div style="font-size:0.79rem;color:#64748b;margin-bottom:0.7rem;">
+                Get your free API key from <code>dev.to/settings/extensions</code> &rarr; <strong>DEV Community API Keys</strong>. Remember to remove any old RSS Import feed in Dev.to so duplicate drafts are not created.
+              </div>
+              <div class="field">
+                <label for="devtoApiKey">Dev.to API Key</label>
+                <input id="devtoApiKey" type="password" name="devto_api_key" value="<%= settings.devto_api_key || '' %>" placeholder="Paste your DEV Community API Key here">
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+                <label style="display:flex;align-items:center;gap:0.5rem;font-weight:600;cursor:pointer;margin:0;">
+                  <input type="checkbox" name="devto_auto_publish" value="1" <%= settings.devto_auto_publish !== '0' ? 'checked' : '' %>>
+                  Auto-Publish Hook Teaser + Full-Guide Link to Dev.to when Articles Go Live
+                </label>
+                <button type="submit" formaction="/admin/settings/devto-test" class="btn btn-outline btn-sm">Test Dev.to API</button>
+              </div>
+            </div>
 
             <div class="admin-grid-2">
               <div class="field">

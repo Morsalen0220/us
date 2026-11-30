@@ -441,6 +441,84 @@
 
     let dirty = false;
 
+    // Smart Client-Side Dev.to Hook & Cliffhanger Builder
+    function buildClientDevtoHook() {
+      const rawMd = String(contentEl?.value || '').replace(/\r\n/g, '\n').trim();
+      const rawTakeaways = String(document.getElementById('keyTakeaways')?.value || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const lines = rawMd.split('\n');
+      const introLines = [];
+      const h2Sections = [];
+      let currentH2 = null;
+
+      for (const line of lines) {
+        const m = line.match(/^##\s+(.+)$/);
+        if (m) {
+          if (currentH2) h2Sections.push(currentH2);
+          currentH2 = { heading: m[1].trim(), bodyLines: [] };
+        } else if (currentH2) {
+          currentH2.bodyLines.push(line);
+        } else {
+          introLines.push(line);
+        }
+      }
+      if (currentH2) h2Sections.push(currentH2);
+
+      const parts = [];
+      const intro = introLines.join('\n').trim();
+      if (intro) {
+        parts.push(intro);
+      } else if (subtitleEl?.value.trim() || excerptEl?.value.trim()) {
+        parts.push((subtitleEl?.value || excerptEl?.value || '').trim());
+      }
+
+      if (rawTakeaways.length > 0) {
+        parts.push('### Key Highlights\n' + rawTakeaways.slice(0, 4).map((t) => `- ${t}`).join('\n'));
+      }
+
+      if (h2Sections.length > 0) {
+        const first = h2Sections[0];
+        const firstBody = first.bodyLines.join('\n').trim();
+        if (firstBody) {
+          parts.push(`## ${first.heading}\n\n${firstBody}`);
+        }
+      }
+
+      const remaining = h2Sections
+        .slice(1)
+        .map((s) => s.heading.replace(/\?*$/, '').trim())
+        .filter((h) => h && !/^(conclusion|final thoughts|summary|frequently asked questions|faq)$/i.test(h))
+        .slice(0, 4);
+
+      const ctaHook = remaining.length > 0
+        ? `In the full guide on TechHaven US, we cover: ${remaining.join(' • ')} — plus complete step-by-step instructions and verified FAQs.`
+        : 'Read the complete step-by-step breakdown, comparison tables, and verified FAQs in the full guide on TechHaven US.';
+
+      return {
+        hookMd: parts.join('\n\n').trim(),
+        ctaHook
+      };
+    }
+
+    const genDevtoBtn = document.getElementById('generateDevtoHookBtn');
+    if (genDevtoBtn) {
+      genDevtoBtn.addEventListener('click', () => {
+        const devtoHookEl = document.getElementById('devtoHookMd');
+        const devtoCtaEl = document.getElementById('devtoCtaHook');
+        const built = buildClientDevtoHook();
+        if (!built.hookMd) {
+          alert('Write or import your Article Body first, then click Auto-Generate Hook!');
+          return;
+        }
+        if (devtoHookEl) devtoHookEl.value = built.hookMd;
+        if (devtoCtaEl) devtoCtaEl.value = built.ctaHook;
+        dirty = true;
+      });
+    }
+
     // JSON Article Importer (100% client-side — zero server or public site overhead)
     const jsonImportBtn = document.getElementById('jsonImportBtn');
     const jsonImportInput = document.getElementById('jsonImportInput');
@@ -571,6 +649,27 @@
           setVal(featAltEl, pickFirst(data, ['featured_image_alt']));
           setVal(featCaptionEl, pickFirst(data, ['featured_image_caption']));
           setVal(featDescEl, pickFirst(data, ['featured_image_description']));
+
+          // Optional Dev.to Hook & Cliffhanger fields (or auto-build from imported Markdown if not provided)
+          const devtoHookEl = document.getElementById('devtoHookMd');
+          const devtoCtaEl = document.getElementById('devtoCtaHook');
+          const importedDevtoHook = pickFirst(data, ['devto_hook_md', 'devto_teaser_md', 'devto_hook']);
+          const importedDevtoCta = pickFirst(data, ['devto_cta_hook', 'devto_cta', 'devto_cliffhanger']);
+          if (importedDevtoHook !== undefined) {
+            setVal(devtoHookEl, importedDevtoHook);
+          }
+          if (importedDevtoCta !== undefined) {
+            setVal(devtoCtaEl, importedDevtoCta);
+          }
+          if ((!importedDevtoHook || !importedDevtoCta) && typeof buildClientDevtoHook === 'function') {
+            const built = buildClientDevtoHook();
+            if (!importedDevtoHook && devtoHookEl && built.hookMd) {
+              devtoHookEl.value = built.hookMd;
+            }
+            if (!importedDevtoCta && devtoCtaEl && built.ctaHook) {
+              devtoCtaEl.value = built.ctaHook;
+            }
+          }
 
           updateSeoPreviewAndScore();
           validateVideoUrlInput();

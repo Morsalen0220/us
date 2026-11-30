@@ -42,7 +42,12 @@
     <div class="alert alert-success">Draft saved! This article is hidden from the public site. Click <strong>Preview</strong> to inspect it, resume editing anytime from All Articles &rarr; Drafts, or click <strong>Publish Article</strong> when ready.</div>
     <% } else if (saved) { %>
     <div class="alert alert-success">
-      <% if (post.status === 'published') { %>Article published! Live site, XML Sitemap, and RSS feed updated.<% } else if (post.status === 'scheduled') { %>Article scheduled! It will automatically publish at the chosen timestamp.<% } else if (post.status === 'in_review') { %>Article submitted for editorial review.<% } else { %>Article draft saved!<% } %>
+      <% if (post.status === 'published') { %>
+        Article published! Live site, XML Sitemap, and RSS feed updated.
+        <% if (post.devto_url) { %>
+          &bull; <a href="<%= post.devto_url %>" target="_blank" style="font-weight:700;text-decoration:underline;">View Live Teaser on Dev.to &rarr;</a>
+        <% } %>
+      <% } else if (post.status === 'scheduled') { %>Article scheduled! It will automatically publish at the chosen timestamp.<% } else if (post.status === 'in_review') { %>Article submitted for editorial review.<% } else { %>Article draft saved!<% } %>
     </div>
     <% } %>
     <% if (error) { %>
@@ -98,6 +103,57 @@
                 <button type="button" class="md-tool-btn" data-open-media-modal="insert">Upload/Pick WebP Image</button>
               </div>
               <textarea id="postContent" name="content_md" class="md-textarea" placeholder="Write your US/Europe tech report, GTA update, or step-by-step tutorial using Markdown..."><%= post.content_md %></textarea>
+            </div>
+          </section>
+
+          <!-- Dev.to Auto-Publish Hook & Teaser (Option A Traffic Magnet) -->
+          <section class="card" style="border:1px solid #cbd5e1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.65rem;flex-wrap:wrap;margin-bottom:0.65rem;">
+              <div>
+                <h2 style="margin:0;font-size:1.06rem;display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                  <%- icon('megaphone', 18) %>
+                  <span>Dev.to Auto-Publish Hook &amp; Teaser (Traffic Magnet)</span>
+                  <% if (post.devto_url) { %>
+                  <a href="<%= post.devto_url %>" target="_blank" class="badge badge-pub" style="text-decoration:none;">&check; Live on Dev.to &nearr;</a>
+                  <% } %>
+                </h2>
+                <div style="font-size:0.78rem;color:#64748b;margin-top:0.2rem;">
+                  Publishes an irresistible 1&ndash;2 section hook + cover image + big <strong>Read Full Guide on TechHaven US &rarr;</strong> link directly via Dev.to API (no Drafts!).
+                </div>
+              </div>
+              <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+                <button type="button" id="generateDevtoHookBtn" class="btn btn-outline btn-sm"><%- icon('sparkles', 14) %> Auto-Generate Hook</button>
+                <% if (post.id && post.status === 'published') { %>
+                <button type="submit" formaction="/admin/posts/<%= post.id %>/devto-sync" class="btn btn-outline btn-sm"><%- icon('send', 14) %> <%= post.devto_url ? 'Update on Dev.to' : 'Publish to Dev.to Now' %></button>
+                <% } %>
+              </div>
+            </div>
+
+            <div class="field" style="margin-bottom:0.8rem;">
+              <label style="display:flex;justify-content:flex-start;align-items:center;gap:0.5rem;font-weight:600;cursor:pointer;margin:0;">
+                <input type="checkbox" name="devto_sync" value="1" <%= post.devto_sync !== 0 ? 'checked' : '' %>>
+                Auto-Publish Teaser + Canonical Link to Dev.to when Published (uncheck for non-tech posts)
+              </label>
+            </div>
+
+            <div class="field">
+              <label for="devtoHookMd">
+                <span>1. Dev.to Opening Hook &amp; First 1&ndash;2 Sections (Markdown)</span>
+              </label>
+              <div style="font-size:0.76rem;color:#64748b;margin-bottom:0.35rem;">
+                Give readers high-value opening context + Section 1 so they get hooked and click through for the remaining steps. (Leave blank to auto-extract, or click <strong>Auto-Generate Hook</strong> above to preview &amp; tweak.)
+              </div>
+              <textarea id="devtoHookMd" name="devto_hook_md" rows="6" style="font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:0.84rem;" placeholder="Opening hook + Key Highlights + First H2 section (Markdown)..."><%= post.devto_hook_md || '' %></textarea>
+            </div>
+
+            <div class="field" style="margin-bottom:0;">
+              <label for="devtoCtaHook">
+                <span>2. Dev.to Curiosity Cliffhanger Line (Shown Above Big TechHaven US Link)</span>
+              </label>
+              <div style="font-size:0.76rem;color:#64748b;margin-bottom:0.35rem;">
+                1&ndash;2 sentences teasing what awaits in the rest of the guide (e.g., exact commands, side-by-side comparison table, regional pricing, or full troubleshooting steps).
+              </div>
+              <textarea id="devtoCtaHook" name="devto_cta_hook" rows="2" placeholder="e.g., Inside the full guide on TechHaven US: all 9 step-by-step fixes, PowerShell commands, benchmark table, and verified FAQs."><%= post.devto_cta_hook || '' %></textarea>
             </div>
           </section>
 
@@ -444,6 +500,6 @@
   </div>
 </div>
 
-<script src="/js/admin.js?v=28"></script>
+<script src="/js/admin.js?v=29"></script>
 </body>
 </html>

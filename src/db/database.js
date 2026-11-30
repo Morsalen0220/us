@@ -362,7 +362,12 @@ function runMigrations() {
     ['video_url', "TEXT NOT NULL DEFAULT ''"],
     ['video_title', "TEXT NOT NULL DEFAULT ''"],
     ['video_duration', "TEXT NOT NULL DEFAULT ''"],
-    ['video_is_short', 'INTEGER NOT NULL DEFAULT 0']
+    ['video_is_short', 'INTEGER NOT NULL DEFAULT 0'],
+    ['devto_sync', 'INTEGER NOT NULL DEFAULT 1'],
+    ['devto_hook_md', "TEXT NOT NULL DEFAULT ''"],
+    ['devto_cta_hook', "TEXT NOT NULL DEFAULT ''"],
+    ['devto_article_id', 'INTEGER NOT NULL DEFAULT 0'],
+    ['devto_url', "TEXT NOT NULL DEFAULT ''"]
   ];
   for (const [col, def] of postVideoCols) {
     if (postCols.length > 0 && !postCols.includes(col)) {

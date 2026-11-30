@@ -13,6 +13,7 @@ import publicRoutes from './src/routes/public.js';
 import { startDailyBackupScheduler } from './src/utils/backup.js';
 import { pageCache } from './src/utils/cache.js';
 import { triggerSelectivePostPurge } from './src/utils/cloudflare.js';
+import { syncPostToDevtoById } from './src/utils/devto.js';
 
 const app = express();
 
@@ -173,7 +174,10 @@ let schedulersStarted = false;
 export async function startServer(listenTarget = LISTEN_TARGET) {
   process.env.__TECHHAVEN_STARTED = '1';
   await seedDatabase();
-  onScheduledPostsPublished((postId) => triggerSelectivePostPurge({ postId }));
+  onScheduledPostsPublished((postId) => {
+    triggerSelectivePostPurge({ postId });
+    syncPostToDevtoById(postId).catch(() => {});
+  });
   publishDueScheduledPosts(true);
 
   if (!schedulersStarted) {

@@ -15,6 +15,7 @@ import {
 } from '../utils/auth.js';
 import { pageCache } from '../utils/cache.js';
 import { getCloudflareConfig, purgeCloudflareUrls, triggerSelectivePostPurge, triggerSelectiveSectionPurge } from '../utils/cloudflare.js';
+import { getDevtoConfig, syncPostToDevtoById, testDevtoConnection } from '../utils/devto.js';
 import { deleteUploadedFiles, processAvatarImage, processUploadedImage } from '../utils/imageProcessor.js';
 import { injectMidArticleAd, renderArticleContent } from '../utils/markdown.js';
 import { sendBreakingPushNotification } from '../utils/push.js';
@@ -304,6 +305,11 @@ router.get('/posts/new', (req, res) => {
       video_title: '',
       video_duration: '',
       video_is_short: 0,
+      devto_sync: 1,
+      devto_hook_md: '',
+      devto_cta_hook: '',
+      devto_article_id: 0,
+      devto_url: '',
       published_at: ''
     },
     authors: getAuthorsList(),
@@ -658,6 +664,9 @@ function extractPostPayload(body, existingId = null, currentUser = null, existin
     video_title: String(body.video_title || '').trim(),
     video_duration: String(body.video_duration || '').trim(),
     video_is_short: body.video_is_short === '1' || parseYouTubeUrl(body.video_url || '')?.isShort ? 1 : 0,
+    devto_sync: body.devto_sync === '1' || body.devto_sync === 'on' ? 1 : 0,
+    devto_hook_md: String(body.devto_hook_md || '').trim(),
+    devto_cta_hook: String(body.devto_cta_hook || '').trim(),
     published_at: publishedAt
   };
 }
@@ -687,8 +696,9 @@ router.post('/posts', verifyCsrf, async (req, res) => {
       canonical_url, robots, key_takeaways_json, whats_new, fact_check_status,
       last_fact_checked, official_sources_json, corrections_json,
       video_url, video_title, video_duration, video_is_short,
+      devto_sync, devto_hook_md, devto_cta_hook,
       reading_time, word_count, published_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `).run(
     payload.title, payload.subtitle, payload.slug, payload.excerpt, payload.content_md, payload.content_html, payload.toc_json,
     payload.category_id, payload.author_id, payload.status, payload.region, payload.is_featured, payload.is_trending, payload.is_breaking, payload.is_editors_pick,
@@ -698,6 +708,7 @@ router.post('/posts', verifyCsrf, async (req, res) => {
     payload.canonical_url, payload.robots, payload.key_takeaways_json, payload.whats_new, payload.fact_check_status,
     payload.last_fact_checked, payload.official_sources_json, payload.corrections_json,
     payload.video_url, payload.video_title, payload.video_duration, payload.video_is_short,
+    payload.devto_sync, payload.devto_hook_md, payload.devto_cta_hook,
     payload.reading_time, payload.word_count, payload.published_at
   );
 
@@ -719,6 +730,7 @@ router.post('/posts', verifyCsrf, async (req, res) => {
         createdBy: req.user.id
       }).catch(() => {});
     }
+    await syncPostToDevtoById(newId).catch(() => {});
   }
 
   pageCache.clear();
@@ -761,6 +773,7 @@ router.post('/posts/:id', verifyCsrf, async (req, res) => {
       canonical_url = ?, robots = ?, key_takeaways_json = ?, whats_new = ?, fact_check_status = ?,
       last_fact_checked = ?, official_sources_json = ?, corrections_json = ?,
       video_url = ?, video_title = ?, video_duration = ?, video_is_short = ?,
+      devto_sync = ?, devto_hook_md = ?, devto_cta_hook = ?,
       reading_time = ?, word_count = ?, published_at = ?,
       updated_at = datetime('now')
     WHERE id = ?
@@ -773,6 +786,7 @@ router.post('/posts/:id', verifyCsrf, async (req, res) => {
     payload.canonical_url, payload.robots, payload.key_takeaways_json, payload.whats_new, payload.fact_check_status,
     payload.last_fact_checked, payload.official_sources_json, payload.corrections_json,
     payload.video_url, payload.video_title, payload.video_duration, payload.video_is_short,
+    payload.devto_sync, payload.devto_hook_md, payload.devto_cta_hook,
     payload.reading_time, payload.word_count, payload.published_at,
     id
   );
@@ -794,11 +808,52 @@ router.post('/posts/:id', verifyCsrf, async (req, res) => {
         createdBy: req.user.id
       }).catch(() => {});
     }
+    await syncPostToDevtoById(id).catch(() => {});
   }
 
   pageCache.clear();
   triggerSelectivePostPurge({ postId: id, oldPost: existing });
   return res.redirect(`/admin/posts/${id}/edit?saved=${payload.status === 'draft' ? 'draft' : '1'}`);
+});
+
+router.post('/posts/:id/devto-sync', verifyCsrf, async (req, res) => {
+  const id = Number.parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
+  if (!existing) return res.redirect('/admin/posts');
+
+  // Persist any edits made in the Dev.to hook fields before syncing
+  if (req.body.devto_hook_md !== undefined || req.body.devto_cta_hook !== undefined) {
+    db.prepare('UPDATE posts SET devto_sync = ?, devto_hook_md = ?, devto_cta_hook = ? WHERE id = ?').run(
+      req.body.devto_sync === '1' || req.body.devto_sync === 'on' ? 1 : 0,
+      String(req.body.devto_hook_md || '').trim(),
+      String(req.body.devto_cta_hook || '').trim(),
+      id
+    );
+  }
+
+  const resSync = await syncPostToDevtoById(id, { force: true });
+  if (!resSync.ok) {
+    const mediaLibrary = db.prepare('SELECT * FROM media ORDER BY created_at DESC LIMIT 40').all();
+    const revisions = db.prepare('SELECT r.*, u.name AS editor_name FROM post_revisions r LEFT JOIN users u ON u.id = r.edited_by WHERE r.post_id = ? ORDER BY r.created_at DESC LIMIT 15').all(id);
+    const refreshed = db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
+    return res.status(400).render('admin/post-editor', {
+      adminPage: 'posts',
+      post: {
+        ...refreshed,
+        key_takeaways_text: safeJsonParse(refreshed.key_takeaways_json, []).join('\n'),
+        official_sources_text: formatSourcesText(refreshed.official_sources_json),
+        corrections_text: formatCorrectionsText(refreshed.corrections_json),
+        published_at: (refreshed.published_at || new Date().toISOString()).slice(0, 16)
+      },
+      authors: getAuthorsList(),
+      revisions,
+      mediaLibrary,
+      error: `Dev.to Publish Error: ${resSync.error || resSync.reason || 'Failed'}`,
+      saved: false
+    });
+  }
+
+  return res.redirect(`/admin/posts/${id}/edit?saved=1`);
 });
 
 router.post('/posts/:id/restore/:revId', verifyCsrf, (req, res) => {
@@ -831,6 +886,7 @@ router.post('/posts/:id/approve', verifyCsrf, (req, res) => {
   `).run(req.user.id, id);
   pageCache.clear();
   triggerSelectivePostPurge({ postId: id });
+  syncPostToDevtoById(id).catch(() => {});
   res.redirect('/admin/calendar?msg=Article+approved+and+published');
 });
 
@@ -1067,7 +1123,8 @@ router.post('/settings', verifyCsrf, (req, res) => {
       }
     }
   } else if (section === 'social') {
-    const keys = ['bluesky_handle', 'bluesky_app_password', 'social_webhook_url', 'vapid_subject'];
+    setSetting('devto_auto_publish', req.body.devto_auto_publish === '1' ? '1' : '0');
+    const keys = ['devto_api_key', 'bluesky_handle', 'bluesky_app_password', 'social_webhook_url', 'vapid_subject'];
     for (const key of keys) {
       if (req.body[key] !== undefined) {
         setSetting(key, String(req.body[key]).trim());
@@ -1149,6 +1206,25 @@ router.post('/settings', verifyCsrf, (req, res) => {
     triggerSelectiveSectionPurge(['/']);
   }
   return res.redirect(`/admin/settings?msg=${encodeURIComponent('Settings saved successfully')}`);
+});
+
+router.post('/settings/devto-test', verifyCsrf, async (req, res) => {
+  if (req.body.devto_api_key !== undefined) {
+    setSetting('devto_api_key', String(req.body.devto_api_key).trim());
+    setSetting('devto_auto_publish', req.body.devto_auto_publish === '1' ? '1' : '0');
+    pageCache.clear();
+  }
+  const cfg = getDevtoConfig();
+  if (!cfg.configured) {
+    return res.redirect('/admin/settings?err=Please+enter+your+Dev.to+API+Key+first');
+  }
+  const check = await testDevtoConnection(cfg.apiKey);
+  if (!check.ok) {
+    return res.redirect(`/admin/settings?err=${encodeURIComponent('Dev.to API Failed: ' + check.error)}`);
+  }
+  return res.redirect(
+    `/admin/settings?msg=${encodeURIComponent(`Dev.to API Connected as @${check.username}${check.name ? ' (' + check.name + ')' : ''}! Auto-publish ready.`)}`
+  );
 });
 
 router.post('/settings/cloudflare-test', verifyCsrf, async (req, res) => {
