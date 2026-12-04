@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="csrf-token" content="<%= csrfToken %>">
   <title><%= post.id ? 'Edit Article' : 'New Article' %> — TechHaven CMS</title>
-  <link rel="stylesheet" href="/css/admin.css?v=25">
+  <link rel="stylesheet" href="/css/admin.css?v=26">
 </head>
 <body>
 <div class="admin-shell">
@@ -100,9 +100,109 @@
                 <button type="button" class="md-tool-btn" data-md-action="list">Bullets</button>
                 <button type="button" class="md-tool-btn" data-md-action="code">Code</button>
                 <button type="button" class="md-tool-btn" data-md-action="youtube"><%- icon('play', 12) %> YouTube / Short</button>
+                <button type="button" class="md-tool-btn md-tool-btn-accent" id="toolbarAddBodyImgBtn" title="Place {{image:N}} marker at cursor &amp; open Body Image uploader"><%- icon('plus', 12) %> + Body Image Slot</button>
                 <button type="button" class="md-tool-btn" data-open-media-modal="insert">Upload/Pick WebP Image</button>
               </div>
               <textarea id="postContent" name="content_md" class="md-textarea" placeholder="Write your US/Europe tech report, GTA update, or step-by-step tutorial using Markdown..."><%= post.content_md %></textarea>
+            </div>
+          </section>
+
+          <!-- In-Article Body Images (Up to 3 Collapsible Slots + 1 Featured Thumbnail = Max 4 Images) -->
+          <section class="card body-images-panel" id="bodyImagesPanel">
+            <div class="body-images-header">
+              <div>
+                <h2 style="margin:0;font-size:1.06rem;display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                  <%- icon('image', 18) %>
+                  <span>In-Article Body Images</span>
+                  <span id="bodyImagesCountBadge" class="badge badge-webp">0 / 3 Body Slots (Max 4 w/ Thumbnail)</span>
+                </h2>
+                <div style="font-size:0.78rem;color:#64748b;margin-top:0.2rem;">
+                  Place your cursor in the Article Body and click <strong>+ Add Body Image</strong> (or import JSON with <code>{{image:1}}</code>&ndash;<code>{{image:3}}</code> markers). Uploading an image automatically replaces its <code>{{image:N}}</code> marker in Markdown with full SEO metadata.
+                </div>
+              </div>
+              <button type="button" id="addBodyImageSlotBtn" class="btn btn-primary btn-sm"><%- icon('plus', 14) %> Add Body Image</button>
+            </div>
+
+            <input type="hidden" id="bodyImagesJsonInput" name="body_images_json" value="<%= JSON.stringify(post.body_images || []) %>">
+
+            <div id="bodyImagesEmptyHint" class="body-images-empty">
+              No in-article body images added yet. Click <strong>+ Add Body Image</strong> above (up to 3 body images + 1 Featured Thumbnail = 4 images max) or click <strong>Import JSON</strong> to auto-fill image slots &amp; SEO fields.
+            </div>
+
+            <div class="body-images-slots-wrap">
+              <% [1, 2, 3].forEach(function(slotNum) { %>
+              <details class="body-img-slot" data-slot="<%= slotNum %>" style="display:none;">
+                <summary class="body-img-slot-summary">
+                  <div class="body-img-slot-title">
+                    <span class="slot-num-pill">Body Image #<%= slotNum %></span>
+                    <code class="slot-marker-tag">{{image:<%= slotNum %>}}</code>
+                    <span class="js-slot-heading-label slot-label-preview">Section Illustration #<%= slotNum %></span>
+                  </div>
+                  <div class="body-img-slot-right">
+                    <span class="badge badge-draft js-slot-status-badge">Marker Ready</span>
+                    <span class="slot-chevron" aria-hidden="true">&#9656;</span>
+                  </div>
+                </summary>
+
+                <div class="body-img-slot-body">
+                  <div class="body-img-slot-actions">
+                    <button type="button" class="btn btn-outline btn-sm js-slot-insert-marker" data-slot="<%= slotNum %>" title="Insert or move {{image:<%= slotNum %>}} (or image Markdown) to current cursor position in Article Body">
+                      <%- icon('plus', 13) %> Place at Cursor (<code>{{image:<%= slotNum %>}}</code>)
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm" data-open-media-modal="body-<%= slotNum %>">
+                      <%- icon('image', 13) %> Pick from Library
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm js-slot-locate" data-slot="<%= slotNum %>">
+                      <%- icon('search', 13) %> Find in Body
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm js-slot-remove" data-slot="<%= slotNum %>" style="margin-left:auto;">
+                      <%- icon('trash', 13) %> Remove Slot
+                    </button>
+                  </div>
+
+                  <div class="admin-split-2" style="gap:0.9rem;align-items:start;">
+                    <div>
+                      <div class="dropzone body-slot-dropzone js-slot-dropzone" data-slot="<%= slotNum %>">
+                        <input type="file" accept="image/*" class="js-slot-file-input" data-slot="<%= slotNum %>" style="display:none;">
+                        <div style="font-weight:700;font-size:0.84rem;">Drop Image #<%= slotNum %> here or click to upload</div>
+                        <div style="font-size:0.74rem;color:#64748b;">1200 &times; 675 px (16:9) WebP &bull; Auto-places into <code>{{image:<%= slotNum %>}}</code></div>
+                      </div>
+                      <div class="js-slot-upload-status" style="font-size:0.76rem;margin-top:0.45rem;color:#1e293b;"></div>
+                      <div class="js-slot-preview-wrap" style="display:none;margin-top:0.55rem;">
+                        <img class="js-slot-preview-img" src="" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;">
+                      </div>
+                    </div>
+
+                    <div>
+                      <div class="field" style="margin-bottom:0.6rem;">
+                        <label><span>Section / Marker Label (Shown inside <code>{{image:<%= slotNum %> | ...}}</code>)</span></label>
+                        <input type="text" class="js-slot-label" data-slot="<%= slotNum %>" placeholder="e.g., Passkey Sign-In Flow Diagram">
+                      </div>
+
+                      <div class="field" style="margin-bottom:0.6rem;">
+                        <label><span>Image Title / Meta Title (HTML title &amp; Image Sitemap)</span></label>
+                        <input type="text" class="js-slot-title" data-slot="<%= slotNum %>" placeholder="Descriptive SEO title for Body Image #<%= slotNum %>">
+                      </div>
+
+                      <div class="field" style="margin-bottom:0.6rem;">
+                        <label><span>Image Alt Text (Accessibility &amp; Google Images SEO)</span></label>
+                        <input type="text" class="js-slot-alt" data-slot="<%= slotNum %>" placeholder="Clear visual description (80–125 chars, no 'image of')">
+                      </div>
+
+                      <div class="field" style="margin-bottom:0.6rem;">
+                        <label><span>Image Caption (&lt;figcaption&gt; below image)</span></label>
+                        <input type="text" class="js-slot-caption" data-slot="<%= slotNum %>" placeholder="Visible 1-sentence caption shown under the image...">
+                      </div>
+
+                      <div class="field" style="margin-bottom:0;">
+                        <label><span>Image Description (SEO ImageObject &amp; aria-description)</span></label>
+                        <textarea rows="2" class="js-slot-desc" data-slot="<%= slotNum %>" placeholder="1–2 sentence detailed image description for Schema &amp; search engines..."></textarea>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </details>
+              <% }) %>
             </div>
           </section>
 
@@ -383,13 +483,25 @@
             <% } %>
           </section>
 
-          <!-- Internal Link Suggestions -->
-          <section class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
-              <h2 style="margin:0;font-size:1.02rem;"><%- icon('link', 16) %> Internal Link Suggestions</h2>
-              <button type="button" id="fetchInternalLinksBtn" class="btn btn-outline btn-sm">Suggest</button>
+          <!-- Suggested Internal Links (Smart Contextual Placement) -->
+          <section class="card" id="suggestedInternalLinksCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;flex-wrap:wrap;margin-bottom:0.35rem;">
+              <h2 style="margin:0;font-size:1.02rem;display:flex;align-items:center;gap:0.4rem;">
+                <%- icon('link', 16) %>
+                <span>Suggested Internal Links</span>
+                <span id="internalLinksCountBadge" class="badge badge-webp">0 in body</span>
+              </h2>
+              <button type="button" id="fetchInternalLinksBtn" class="btn btn-primary btn-sm"><%- icon('sparkles', 13) %> Suggest Links</button>
             </div>
-            <div id="internalLinkSuggestions" style="font-size:0.8rem;color:#64748b;">Click Suggest to insert related TechHaven US articles.</div>
+            <div style="font-size:0.76rem;color:#64748b;margin-bottom:0.55rem;">
+              Finds related TechHaven US articles and places formatted anchor links into matching body sections in 1 click.
+            </div>
+            <div id="internalLinksActionRow" style="display:none;margin-bottom:0.55rem;">
+              <button type="button" id="autoPlaceAllLinksBtn" class="btn btn-outline btn-sm" style="width:100%;border-color:#93c5fd;color:#1d4ed8;background:#eff6ff;">
+                <%- icon('check', 13) %> Auto-Place Top Related Links in Body
+              </button>
+            </div>
+            <div id="internalLinkSuggestions" style="font-size:0.8rem;color:#64748b;">Click <strong>Suggest Links</strong> to analyze your article and preview exact placement spots.</div>
           </section>
 
           <!-- Live SEO Score Card -->
@@ -500,6 +612,6 @@
   </div>
 </div>
 
-<script src="/js/admin.js?v=29"></script>
+<script src="/js/admin.js?v=30"></script>
 </body>
 </html>

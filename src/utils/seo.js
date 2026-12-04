@@ -180,10 +180,43 @@ export function buildProfilePageJsonLd(author, settings = {}) {
   };
 }
 
+function parseBodyImagesForSeo(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((it) => it && typeof it === 'object' && String(it.url || '').trim())
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
 export function buildArticleJsonLd(post, category, author, tags, settings) {
   const siteUrl = (settings.site_url || 'https://techhavenus.com').replace(/\/+$/, '');
   const articleUrl = `${siteUrl}/article/${post.slug}`;
   const imgUrl = post.featured_image ? absoluteUrl(siteUrl, post.featured_image) : `${siteUrl}/favicon.svg`;
+
+  const heroImageObj = {
+    '@type': 'ImageObject',
+    url: imgUrl,
+    width: post.featured_image_width || 1400,
+    height: post.featured_image_height || 788,
+    name: post.featured_image_title || post.title,
+    caption: post.featured_image_caption || post.featured_image_alt || post.title,
+    description: post.featured_image_description || post.featured_image_caption || post.featured_image_alt || post.excerpt
+  };
+
+  const extraImages = parseBodyImagesForSeo(post.body_images_json).map((bi) => ({
+    '@type': 'ImageObject',
+    url: absoluteUrl(siteUrl, bi.url),
+    width: Number(bi.width) || 1200,
+    height: Number(bi.height) || 675,
+    name: bi.title || post.title,
+    caption: bi.caption || bi.alt || bi.title || post.title,
+    description: bi.description || bi.caption || bi.alt || post.excerpt
+  }));
 
   const schema = {
     '@context': 'https://schema.org',
@@ -195,15 +228,7 @@ export function buildArticleJsonLd(post, category, author, tags, settings) {
     headline: post.meta_title || post.title,
     alternativeHeadline: post.meta_subtitle || post.subtitle || post.excerpt,
     description: post.meta_description || post.excerpt,
-    image: {
-      '@type': 'ImageObject',
-      url: imgUrl,
-      width: post.featured_image_width || 1400,
-      height: post.featured_image_height || 788,
-      name: post.featured_image_title || post.title,
-      caption: post.featured_image_caption || post.featured_image_alt || post.title,
-      description: post.featured_image_description || post.featured_image_caption || post.featured_image_alt || post.excerpt
-    },
+    image: extraImages.length > 0 ? [heroImageObj, ...extraImages] : heroImageObj,
     datePublished: toIsoTimestamp(post.published_at || post.created_at) || post.published_at || post.created_at,
     dateModified: toIsoTimestamp(post.updated_at || post.published_at || post.created_at) || post.updated_at || post.published_at || post.created_at,
     author: buildAuthorPersonJsonLd(author, settings, false),
@@ -376,6 +401,16 @@ export function buildSitemapXml(siteUrl, posts, categories, tags, extras = {}) {
       lines.push(`      <image:loc>${escapeXml(imgUrl)}</image:loc>`);
       lines.push(`      <image:title>${escapeXml(imgTitle)}</image:title>`);
       lines.push(`      <image:caption>${escapeXml(imgCaption)}</image:caption>`);
+      lines.push('    </image:image>');
+    }
+    for (const bi of parseBodyImagesForSeo(post.body_images_json)) {
+      const biUrl = absoluteUrl(base, bi.url);
+      const biTitle = bi.title || post.meta_title || post.title;
+      const biCaption = bi.caption || bi.description || bi.alt || biTitle;
+      lines.push('    <image:image>');
+      lines.push(`      <image:loc>${escapeXml(biUrl)}</image:loc>`);
+      lines.push(`      <image:title>${escapeXml(biTitle)}</image:title>`);
+      lines.push(`      <image:caption>${escapeXml(biCaption)}</image:caption>`);
       lines.push('    </image:image>');
     }
     lines.push('  </url>');

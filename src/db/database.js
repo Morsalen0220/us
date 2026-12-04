@@ -70,6 +70,7 @@ db.exec(`
     featured_image_alt TEXT NOT NULL DEFAULT '',
     featured_image_caption TEXT NOT NULL DEFAULT '',
     featured_image_description TEXT NOT NULL DEFAULT '',
+    body_images_json TEXT NOT NULL DEFAULT '[]',
     meta_title TEXT NOT NULL DEFAULT '',
     meta_subtitle TEXT NOT NULL DEFAULT '',
     meta_description TEXT NOT NULL DEFAULT '',
@@ -367,7 +368,8 @@ function runMigrations() {
     ['devto_hook_md', "TEXT NOT NULL DEFAULT ''"],
     ['devto_cta_hook', "TEXT NOT NULL DEFAULT ''"],
     ['devto_article_id', 'INTEGER NOT NULL DEFAULT 0'],
-    ['devto_url', "TEXT NOT NULL DEFAULT ''"]
+    ['devto_url', "TEXT NOT NULL DEFAULT ''"],
+    ['body_images_json', "TEXT NOT NULL DEFAULT '[]'"]
   ];
   for (const [col, def] of postVideoCols) {
     if (postCols.length > 0 && !postCols.includes(col)) {

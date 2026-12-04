@@ -17,7 +17,7 @@ import { pageCache } from '../utils/cache.js';
 import { getCloudflareConfig, purgeCloudflareUrls, triggerSelectivePostPurge, triggerSelectiveSectionPurge } from '../utils/cloudflare.js';
 import { getDevtoConfig, syncPostToDevtoById, testDevtoConnection } from '../utils/devto.js';
 import { deleteUploadedFiles, processAvatarImage, processUploadedImage } from '../utils/imageProcessor.js';
-import { injectMidArticleAd, renderArticleContent } from '../utils/markdown.js';
+import { injectMidArticleAd, normalizeBodyImages, renderArticleContent } from '../utils/markdown.js';
 import { sendBreakingPushNotification } from '../utils/push.js';
 import { slugify } from '../utils/seo.js';
 import { buildPlatformShareLinks, generateDraftSocialPosts } from '../utils/social.js';
@@ -288,6 +288,8 @@ router.get('/posts/new', (req, res) => {
       featured_image_alt: '',
       featured_image_caption: '',
       featured_image_description: '',
+      body_images_json: '[]',
+      body_images: [],
       meta_title: '',
       meta_subtitle: '',
       meta_description: '',
@@ -338,7 +340,8 @@ function renderAdminArticlePreview(req, res, previewPostData) {
     : null;
 
   const contentMd = String(previewPostData.content_md || '');
-  const rendered = renderArticleContent(contentMd);
+  const bodyImages = normalizeBodyImages(previewPostData.body_images_json ?? previewPostData.body_images);
+  const rendered = renderArticleContent(contentMd, bodyImages, { isPreview: true });
   const title = String(previewPostData.title || '').trim() || 'Untitled Article Preview';
   const subtitle = String(previewPostData.subtitle || '').trim();
   const slug = slugify(previewPostData.slug || title) || 'preview-draft';
@@ -506,6 +509,7 @@ router.post('/posts/preview', verifyCsrf, (req, res) => {
     featured_image_alt: b.featured_image_alt,
     featured_image_caption: b.featured_image_caption,
     featured_image_description: b.featured_image_description,
+    body_images_json: b.body_images_json,
     meta_title: b.meta_title,
     meta_subtitle: b.meta_subtitle,
     meta_description: b.meta_description,
@@ -549,6 +553,7 @@ router.get('/posts/:id/edit', (req, res) => {
 
   const editablePost = {
     ...post,
+    body_images: normalizeBodyImages(post.body_images_json),
     key_takeaways_text: safeJsonParse(post.key_takeaways_json, []).join('\n'),
     official_sources_text: formatSourcesText(post.official_sources_json),
     corrections_text: formatCorrectionsText(post.corrections_json),
@@ -575,7 +580,8 @@ function extractPostPayload(body, existingId = null, currentUser = null, existin
   const subtitle = String(body.subtitle || '').trim();
   const slug = generateUniquePostSlug(body.slug || title, existingId);
   const contentMd = decodeContentMd(body);
-  const rendered = renderArticleContent(contentMd);
+  const bodyImages = normalizeBodyImages(body.body_images_json);
+  const rendered = renderArticleContent(contentMd, bodyImages);
 
   let excerpt = String(body.excerpt || '').trim();
   if (!excerpt && contentMd) {
@@ -647,6 +653,8 @@ function extractPostPayload(body, existingId = null, currentUser = null, existin
     featured_image_alt: String(body.featured_image_alt || '').trim(),
     featured_image_caption: String(body.featured_image_caption || '').trim(),
     featured_image_description: String(body.featured_image_description || '').trim(),
+    body_images_json: JSON.stringify(bodyImages),
+    body_images: bodyImages,
     meta_title: String(body.meta_title || '').trim() || title.slice(0, 65),
     meta_subtitle: String(body.meta_subtitle || '').trim() || subtitle,
     meta_description: String(body.meta_description || '').trim() || excerpt.slice(0, 160),
@@ -691,19 +699,19 @@ router.post('/posts', verifyCsrf, async (req, res) => {
       title, subtitle, slug, excerpt, content_md, content_html, toc_json,
       category_id, author_id, status, region, is_featured, is_trending, is_breaking, is_editors_pick,
       featured_image, featured_image_thumb, featured_image_width, featured_image_height,
-      featured_image_title, featured_image_alt, featured_image_caption, featured_image_description,
+      featured_image_title, featured_image_alt, featured_image_caption, featured_image_description, body_images_json,
       meta_title, meta_subtitle, meta_description, meta_tags, focus_keyword,
       canonical_url, robots, key_takeaways_json, whats_new, fact_check_status,
       last_fact_checked, official_sources_json, corrections_json,
       video_url, video_title, video_duration, video_is_short,
       devto_sync, devto_hook_md, devto_cta_hook,
       reading_time, word_count, published_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `).run(
     payload.title, payload.subtitle, payload.slug, payload.excerpt, payload.content_md, payload.content_html, payload.toc_json,
     payload.category_id, payload.author_id, payload.status, payload.region, payload.is_featured, payload.is_trending, payload.is_breaking, payload.is_editors_pick,
     payload.featured_image, payload.featured_image_thumb, payload.featured_image_width, payload.featured_image_height,
-    payload.featured_image_title, payload.featured_image_alt, payload.featured_image_caption, payload.featured_image_description,
+    payload.featured_image_title, payload.featured_image_alt, payload.featured_image_caption, payload.featured_image_description, payload.body_images_json,
     payload.meta_title, payload.meta_subtitle, payload.meta_description, payload.meta_tags, payload.focus_keyword,
     payload.canonical_url, payload.robots, payload.key_takeaways_json, payload.whats_new, payload.fact_check_status,
     payload.last_fact_checked, payload.official_sources_json, payload.corrections_json,
@@ -768,7 +776,7 @@ router.post('/posts/:id', verifyCsrf, async (req, res) => {
       title = ?, subtitle = ?, slug = ?, excerpt = ?, content_md = ?, content_html = ?, toc_json = ?,
       category_id = ?, author_id = ?, status = ?, region = ?, is_featured = ?, is_trending = ?, is_breaking = ?, is_editors_pick = ?,
       featured_image = ?, featured_image_thumb = ?, featured_image_width = ?, featured_image_height = ?,
-      featured_image_title = ?, featured_image_alt = ?, featured_image_caption = ?, featured_image_description = ?,
+      featured_image_title = ?, featured_image_alt = ?, featured_image_caption = ?, featured_image_description = ?, body_images_json = ?,
       meta_title = ?, meta_subtitle = ?, meta_description = ?, meta_tags = ?, focus_keyword = ?,
       canonical_url = ?, robots = ?, key_takeaways_json = ?, whats_new = ?, fact_check_status = ?,
       last_fact_checked = ?, official_sources_json = ?, corrections_json = ?,
@@ -781,7 +789,7 @@ router.post('/posts/:id', verifyCsrf, async (req, res) => {
     payload.title, payload.subtitle, payload.slug, payload.excerpt, payload.content_md, payload.content_html, payload.toc_json,
     payload.category_id, payload.author_id, payload.status, payload.region, payload.is_featured, payload.is_trending, payload.is_breaking, payload.is_editors_pick,
     payload.featured_image, payload.featured_image_thumb, payload.featured_image_width, payload.featured_image_height,
-    payload.featured_image_title, payload.featured_image_alt, payload.featured_image_caption, payload.featured_image_description,
+    payload.featured_image_title, payload.featured_image_alt, payload.featured_image_caption, payload.featured_image_description, payload.body_images_json,
     payload.meta_title, payload.meta_subtitle, payload.meta_description, payload.meta_tags, payload.focus_keyword,
     payload.canonical_url, payload.robots, payload.key_takeaways_json, payload.whats_new, payload.fact_check_status,
     payload.last_fact_checked, payload.official_sources_json, payload.corrections_json,
@@ -840,6 +848,7 @@ router.post('/posts/:id/devto-sync', verifyCsrf, async (req, res) => {
       adminPage: 'posts',
       post: {
         ...refreshed,
+        body_images: normalizeBodyImages(refreshed.body_images_json),
         key_takeaways_text: safeJsonParse(refreshed.key_takeaways_json, []).join('\n'),
         official_sources_text: formatSourcesText(refreshed.official_sources_json),
         corrections_text: formatCorrectionsText(refreshed.corrections_json),
@@ -862,7 +871,8 @@ router.post('/posts/:id/restore/:revId', verifyCsrf, (req, res) => {
   const rev = db.prepare('SELECT * FROM post_revisions WHERE id = ? AND post_id = ?').get(revId, id);
   if (!rev) return res.redirect(`/admin/posts/${id}/edit`);
 
-  const rendered = renderArticleContent(rev.content_md);
+  const existing = db.prepare('SELECT body_images_json FROM posts WHERE id = ?').get(id);
+  const rendered = renderArticleContent(rev.content_md, existing?.body_images_json);
   db.prepare(`
     UPDATE posts SET
       title = ?, subtitle = ?, content_md = ?, content_html = ?, toc_json = ?,
@@ -892,7 +902,7 @@ router.post('/posts/:id/approve', verifyCsrf, (req, res) => {
 
 router.post('/api/posts/:id/autosave', verifyCsrf, (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
-  const existing = db.prepare('SELECT id, status FROM posts WHERE id = ?').get(id);
+  const existing = db.prepare('SELECT id, status, body_images_json FROM posts WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ ok: false });
 
   const title = String(req.body.title || '').trim();
@@ -900,45 +910,201 @@ router.post('/api/posts/:id/autosave', verifyCsrf, (req, res) => {
   const contentMd = decodeContentMd(req.body);
   if (!title) return res.json({ ok: false, message: 'Title empty' });
 
-  const rendered = renderArticleContent(contentMd);
+  const bodyImages = req.body.body_images_json !== undefined
+    ? normalizeBodyImages(req.body.body_images_json)
+    : normalizeBodyImages(existing.body_images_json);
+  const bodyImagesJson = JSON.stringify(bodyImages);
+  const rendered = renderArticleContent(contentMd, bodyImages);
   db.prepare(`
     UPDATE posts SET
-      title = ?, subtitle = ?, content_md = ?, content_html = ?, toc_json = ?,
+      title = ?, subtitle = ?, content_md = ?, content_html = ?, toc_json = ?, body_images_json = ?,
       word_count = ?, reading_time = ?, updated_at = datetime('now')
     WHERE id = ?
-  `).run(title, subtitle, contentMd, rendered.html, JSON.stringify(rendered.toc), rendered.wordCount, rendered.readingTime, id);
+  `).run(title, subtitle, contentMd, rendered.html, JSON.stringify(rendered.toc), bodyImagesJson, rendered.wordCount, rendered.readingTime, id);
 
   pageCache.clear();
   return res.json({ ok: true, savedAt: new Date().toLocaleTimeString('en-US') });
 });
 
-router.get('/api/seo/internal-links', (req, res) => {
-  const q = String(req.query.q || '').trim();
-  const excludeId = Number.parseInt(req.query.exclude || '0', 10) || 0;
-  const terms = q.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 3).slice(0, 5);
+const INTERNAL_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'your', 'you', 'are', 'was', 'were',
+  'have', 'has', 'had', 'will', 'can', 'how', 'what', 'when', 'where', 'why', 'who', 'which',
+  'into', 'about', 'over', 'more', 'most', 'some', 'such', 'than', 'then', 'them', 'they',
+  'their', 'there', 'here', 'been', 'being', 'also', 'just', 'only', 'even', 'very', 'much',
+  'every', 'each', 'both', 'many', 'make', 'made', 'does', 'did', 'done', 'using', 'used',
+  'use', 'new', 'latest', 'update', 'updates', 'news', 'guide', 'guides', 'step', 'steps',
+  'best', 'top', 'full', 'complete', 'explained', 'everything', 'know', 'need', '2024', '2025', '2026', '2027'
+]);
 
-  let rows = db.prepare(`
-    SELECT p.id, p.title, p.slug, p.meta_tags, c.name AS category_name
+const SHORT_TECH_TERMS = new Set(['ai', 'pc', 'os', 'uk', 'eu', 'us', 'vr', 'ar', 'tv', 'ip', '5g', '6g', 'ui', 'ux', 'io']);
+
+function extractSeoTokens(text, maxTokens = 40) {
+  const words = String(text || '')
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/[\s-]+/)
+    .filter((w) => (w.length >= 3 || SHORT_TECH_TERMS.has(w)) && !INTERNAL_STOP_WORDS.has(w) && !/^\d+$/.test(w));
+
+  const counts = new Map();
+  for (const w of words) {
+    counts.set(w, (counts.get(w) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, maxTokens)
+    .map(([w]) => w);
+}
+
+function buildAnchorCandidates(postRow) {
+  const candidates = [];
+  const pushClean = (str) => {
+    const clean = String(str || '')
+      .replace(/[|—–]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return;
+    const wc = clean.split(/\s+/).length;
+    if (wc >= 2 && wc <= 7 && !candidates.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      candidates.push(clean);
+    }
+  };
+
+  if (postRow.focus_keyword) {
+    pushClean(postRow.focus_keyword);
+  }
+
+  const titleCore = String(postRow.title || '').split(/[:—–|]/)[0].trim();
+  if (titleCore) {
+    pushClean(titleCore);
+  }
+
+  for (const tag of String(postRow.meta_tags || '').split(',')) {
+    const t = tag.trim();
+    if (t.split(/\s+/).length >= 2) pushClean(t);
+  }
+
+  if (candidates.length === 0 && postRow.title) {
+    const words = String(postRow.title).replace(/[^\w\s&-]/g, ' ').trim().split(/\s+/).slice(0, 6).join(' ');
+    pushClean(words);
+  }
+
+  return candidates.slice(0, 5);
+}
+
+function handleInternalLinkSuggestions(req, res) {
+  const src = req.method === 'POST' ? (req.body || {}) : (req.query || {});
+  const excludeId = Number.parseInt(src.exclude_id || src.exclude || '0', 10) || 0;
+  const currentSlug = String(src.slug || '').trim().toLowerCase();
+  const title = String(src.title || src.q || '').trim();
+  const subtitle = String(src.subtitle || '').trim();
+  const focusKw = String(src.focus_keyword || '').trim().toLowerCase();
+  const metaTags = String(src.meta_tags || '').trim();
+  const categoryId = Number.parseInt(src.category_id || '0', 10) || 0;
+  const contentMd = String(src.content_md || '');
+
+  const alreadyLinkedSlugs = new Set();
+  if (currentSlug) alreadyLinkedSlugs.add(currentSlug);
+  const linkRe = /\/article\/([a-z0-9-]+)/gi;
+  let m;
+  while ((m = linkRe.exec(contentMd)) !== null) {
+    alreadyLinkedSlugs.add(m[1].toLowerCase());
+  }
+
+  const primaryTokens = new Set(extractSeoTokens(`${title} ${focusKw} ${metaTags} ${subtitle}`, 24));
+  const bodyTokens = new Set(extractSeoTokens(contentMd.slice(0, 8000), 36));
+  const draftTagSet = new Set(
+    metaTags
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t.length >= 2)
+  );
+
+  const rows = db.prepare(`
+    SELECT p.id, p.title, p.subtitle, p.slug, p.excerpt, p.focus_keyword, p.meta_tags, p.category_id,
+           c.name AS category_name, c.slug AS category_slug
     FROM posts p
     LEFT JOIN categories c ON c.id = p.category_id
     WHERE p.status = 'published' AND p.id != ?
     ORDER BY p.published_at DESC
-    LIMIT 30
+    LIMIT 120
   `).all(excludeId);
 
-  if (terms.length > 0) {
-    rows = rows
-      .map((r) => {
-        const hay = `${r.title} ${r.meta_tags}`.toLowerCase();
-        let score = 0;
-        for (const t of terms) if (hay.includes(t)) score += 1;
-        return { ...r, score };
-      })
-      .sort((a, b) => b.score - a.score);
+  const siteUrl = res.locals.siteUrl || 'https://techhavenus.com';
+  const scored = [];
+
+  for (const r of rows) {
+    if (alreadyLinkedSlugs.has(String(r.slug || '').toLowerCase())) continue;
+
+    let score = 0;
+    const matchedTerms = [];
+    const rowFocus = String(r.focus_keyword || '').trim().toLowerCase();
+    const rowTitleLower = String(r.title || '').toLowerCase();
+    const rowTags = String(r.meta_tags || '')
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+
+    if (focusKw && (rowTitleLower.includes(focusKw) || rowFocus.includes(focusKw))) {
+      score += 12;
+      matchedTerms.push(focusKw);
+    }
+    if (rowFocus && rowFocus.length >= 4 && (title.toLowerCase().includes(rowFocus) || contentMd.toLowerCase().includes(rowFocus))) {
+      score += 10;
+      if (!matchedTerms.includes(rowFocus)) matchedTerms.push(rowFocus);
+    }
+
+    for (const rt of rowTags) {
+      if (draftTagSet.has(rt)) {
+        score += 6;
+        if (!matchedTerms.includes(rt)) matchedTerms.push(rt);
+      }
+    }
+
+    const rowTokens = extractSeoTokens(`${r.title} ${r.focus_keyword} ${r.meta_tags} ${r.subtitle}`, 24);
+    for (const tok of rowTokens) {
+      if (primaryTokens.has(tok)) {
+        score += 4;
+        if (!matchedTerms.includes(tok)) matchedTerms.push(tok);
+      } else if (bodyTokens.has(tok)) {
+        score += 1.5;
+        if (!matchedTerms.includes(tok)) matchedTerms.push(tok);
+      }
+    }
+
+    if (categoryId > 0 && Number(r.category_id) === categoryId) {
+      score += 2.5;
+    }
+
+    scored.push({
+      id: r.id,
+      title: r.title,
+      slug: r.slug,
+      url: `${siteUrl}/article/${r.slug}`,
+      category_name: r.category_name || 'Tech',
+      category_slug: r.category_slug || '',
+      focus_keyword: r.focus_keyword || '',
+      meta_tags: r.meta_tags || '',
+      anchor_candidates: buildAnchorCandidates(r),
+      matched_terms: matchedTerms.slice(0, 6),
+      score: Math.round(score * 10) / 10
+    });
   }
 
-  res.json({ ok: true, suggestions: rows.slice(0, 6) });
-});
+  scored.sort((a, b) => b.score - a.score);
+  const strongMatches = scored.filter((s) => s.score >= 3);
+  const finalSuggestions = (strongMatches.length > 0 ? strongMatches : scored).slice(0, 6);
+
+  return res.json({
+    ok: true,
+    siteUrl,
+    alreadyLinkedCount: Math.max(0, alreadyLinkedSlugs.size - (currentSlug ? 1 : 0)),
+    suggestions: finalSuggestions
+  });
+}
+
+router.get('/api/seo/internal-links', handleInternalLinkSuggestions);
+router.post('/api/seo/internal-links', verifyCsrf, handleInternalLinkSuggestions);
 
 router.post('/posts/:id/delete', verifyCsrf, (req, res) => {
   const existing = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);

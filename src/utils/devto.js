@@ -124,17 +124,23 @@ export function absolutizeMarkdownForDevto(md, baseUrl) {
   let text = String(md || '').trim();
   if (!text) return '';
 
+  // Strip any unfulfilled {{image:N}} placeholders so raw markers never leak to Dev.to
+  text = text.replace(/\{\{\s*image\s*[:_-]?\s*[1-9](?:\s*[|:-]\s*[^}]*)?\s*\}\}/gi, '');
+
   // Convert {{youtube:URL}} shortcode to Dev.to Liquid embed
   text = text.replace(/\{\{youtube:([^}\s]+)\}\}/gi, (_, url) => `\n{% embed ${url.trim()} %}\n`);
 
   // Convert relative image and link paths (/uploads/..., /article/..., /category/...) to absolute URLs
   text = text.replace(/(!?\[[^\]]*\]\()\/(?!\/)([^)\s]+)/g, (_, prefix, relPath) => `${prefix}${base}/${relPath}`);
 
-  return text.trim();
+  return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function extractSmartDevtoHook(post) {
-  const rawMd = String(post.content_md || '').replace(/\r\n/g, '\n').trim();
+  const rawMd = String(post.content_md || '')
+    .replace(/\{\{\s*image\s*[:_-]?\s*[1-9](?:\s*[|:-]\s*[^}]*)?\s*\}\}/gi, '')
+    .replace(/\r\n/g, '\n')
+    .trim();
   const takeaways = safeJsonParse(post.key_takeaways_json, []);
 
   // Split markdown by H2 headings (## ...)

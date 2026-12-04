@@ -1469,7 +1469,7 @@ img {
 }
 
 .article-prose figure {
-  margin: 1.6rem 0;
+  margin: 1.75rem 0;
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
@@ -1478,13 +1478,33 @@ img {
 
 .article-prose figure img {
   width: 100%;
+  height: auto;
+  display: block;
 }
 
 .article-prose figcaption {
-  padding: 0.6rem 0.9rem;
+  padding: 0.62rem 0.95rem;
   font-size: 0.82rem;
+  line-height: 1.45;
   color: var(--meta-text);
   border-top: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.preview-img-placeholder {
+  margin: 1.5rem 0;
+  padding: 1rem 1.15rem;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.preview-img-placeholder span {
+  color: var(--meta-text);
+  font-size: 0.82rem;
 }
 
 .author-box {

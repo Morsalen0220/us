@@ -2,6 +2,7 @@ import { safeJsonParse } from '../db/database.js';
 
 function stripMarkdown(md) {
   return String(md || '')
+    .replace(/\{\{\s*image\s*[:_-]?\s*[1-9](?:\s*[|:-]\s*[^}]*)?\s*\}\}/gi, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')

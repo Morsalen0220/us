@@ -1409,7 +1409,7 @@ router.get('/sitemap.xml', (req, res) => {
   publishDueScheduledPosts();
   const { siteUrl, categories } = res.locals;
   const posts = db.prepare(`
-    SELECT slug, title, excerpt, meta_title, category_id, video_url, featured_image, featured_image_title, featured_image_caption, featured_image_description, featured_image_alt, is_featured, published_at, updated_at, created_at
+    SELECT slug, title, excerpt, meta_title, category_id, video_url, featured_image, featured_image_title, featured_image_caption, featured_image_description, featured_image_alt, body_images_json, is_featured, published_at, updated_at, created_at
     FROM posts
     WHERE status = 'published'
     ORDER BY published_at DESC
