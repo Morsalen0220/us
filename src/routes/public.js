@@ -1014,7 +1014,7 @@ router.get('/tag/:slug', withCache(CACHE_20M), (req, res) => {
       title: `${tag.name} — Coverage & Guides | ${settings.site_name || 'TechHaven US'}`,
       description: `Latest news, updates, and guides tagged ${tag.name} on ${settings.site_name || 'TechHaven US'}.`,
       canonical: `${siteUrl}/tag/${tag.slug}`,
-      robots: 'index, follow'
+      robots: posts.length >= 3 ? 'index, follow' : 'noindex, follow'
     },
     jsonLdList: [
       serializeJsonLd(buildBreadcrumbJsonLd([
@@ -1415,9 +1415,11 @@ router.get('/sitemap.xml', (req, res) => {
     ORDER BY published_at DESC
   `).all();
   const tags = db.prepare(`
-    SELECT DISTINCT t.slug FROM tags t
+    SELECT t.slug FROM tags t
     JOIN post_tags pt ON pt.tag_id = t.id
     JOIN posts p ON p.id = pt.post_id AND p.status = 'published'
+    GROUP BY t.id
+    HAVING COUNT(DISTINCT p.id) >= 3
   `).all();
   const aiTools = db.prepare('SELECT slug, updated_at, created_at FROM ai_tools').all();
   const timelines = db.prepare("SELECT slug, updated_at, created_at FROM timelines WHERE status = 'published'").all();
