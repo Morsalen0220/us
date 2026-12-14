@@ -1146,23 +1146,17 @@ export async function seedDatabase() {
 
   seedBriefingsAndTimelines();
 
-  // Enrich two flagship posts with YouTube Video Review & YouTube Shorts embeds
-  db.prepare(`
+  // Remove legacy placeholder YouTube demo videos (Big Buck Bunny / Rickroll) so they never re-appear on restart
+  const clearedDemoVideos = db.prepare(`
     UPDATE posts SET
-      video_url = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
-      video_title = 'RTX 50-Series vs AMD RDNA 4 — 4K Gaming & Local AI Video Review',
-      video_duration = 'PT10M34S',
+      video_url = '',
+      video_title = '',
+      video_duration = '',
       video_is_short = 0
-    WHERE slug = 'nvidia-rtx-50-series-vs-amd-rdna-4-4k-gaming-ai-benchmarks' AND video_url = ''
-  `).run();
-
-  db.prepare(`
-    UPDATE posts SET
-      video_url = 'https://www.youtube.com/shorts/dQw4w9WgXcQ',
-      video_title = 'GTA 6 Vice City & GTA 5 Online 2026 Quick 60-Sec Briefing (Short)',
-      video_duration = 'PT0M58S',
-      video_is_short = 1
-    WHERE slug = 'gta-6-gta-5-online-2026-roadmap-us-launch-pc-features' AND video_url = ''
+    WHERE video_url IN (
+      'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+      'https://www.youtube.com/shorts/dQw4w9WgXcQ'
+    )
   `).run();
 
   // Remove off-topic / non-tech posts to protect sitewide topical authority and purge Cloudflare edge cache
@@ -1192,10 +1186,21 @@ export async function seedDatabase() {
     }
   }
 
-  if (removedPaths.length > 0) {
+  if (removedPaths.length > 0 || clearedDemoVideos.changes > 0) {
     db.prepare('DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM post_tags)').run();
     pageCache.clear();
-    triggerSelectiveSectionPurge(['/', '/briefing', ...affectedCategorySlugs, ...removedPaths]);
+    triggerSelectiveSectionPurge([
+      '/',
+      '/videos',
+      '/videos?type=all',
+      '/videos?type=reviews',
+      '/videos?type=shorts',
+      '/briefing',
+      '/ai-tools',
+      '/timelines',
+      ...affectedCategorySlugs,
+      ...removedPaths
+    ]);
   }
 
   // Seed initial Social Distribution Queue entries
