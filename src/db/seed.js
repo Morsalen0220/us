@@ -1,10 +1,29 @@
 import { db, setSetting, syncPostTags } from './database.js';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, SITE_URL } from '../config.js';
 import { hashPassword } from '../utils/auth.js';
+import { pageCache } from '../utils/cache.js';
+import { triggerSelectiveSectionPurge } from '../utils/cloudflare.js';
 import { generateEditorialCoverWebp } from '../utils/imageProcessor.js';
 import { renderArticleContent } from '../utils/markdown.js';
 import { slugify } from '../utils/seo.js';
 import { generateDraftSocialPosts } from '../utils/social.js';
+
+export const PRUNED_OFF_TOPIC_SLUGS = [
+  'michael-caine-dies-at-93',
+  'dylan-dreyer-today-show-news',
+  'baylor-football-jeff-traylor-coach',
+  'delta-pilot-fatigue-calls-flight-delays',
+  'hawaii-hiker-rescue-cost-law',
+  'jd-iowa-lead-azide-detonation-update',
+  'thanksgiving-storms-travel-forecast',
+  'costco-thanksgiving-holiday-store-closures',
+  'when-does-amazon-black-friday-end-2026',
+  'top-10-trading-platforms',
+  'jcpl-outage-map-new-jersey',
+  'ford-le-mans-hypercar-gt41',
+  'octopus-energy-smart-prepay-fixes',
+  'chad-gbt-ai-chatgpt-guide'
+];
 
 const DEFAULT_SETTINGS = {
   site_name: 'TechHaven US',
@@ -1145,6 +1164,39 @@ export async function seedDatabase() {
       video_is_short = 1
     WHERE slug = 'gta-6-gta-5-online-2026-roadmap-us-launch-pc-features' AND video_url = ''
   `).run();
+
+  // Remove off-topic / non-tech posts to protect sitewide topical authority and purge Cloudflare edge cache
+  const removedPaths = [];
+  const affectedCategorySlugs = new Set();
+  const findOffTopicPost = db.prepare(`
+    SELECT p.id, p.slug, c.slug AS category_slug
+    FROM posts p
+    LEFT JOIN categories c ON c.id = p.category_id
+    WHERE p.slug = ?
+    LIMIT 1
+  `);
+  const deletePostTagsByPostId = db.prepare('DELETE FROM post_tags WHERE post_id = ?');
+  const deleteSocialByPostId = db.prepare('DELETE FROM social_posts WHERE post_id = ?');
+  const deletePostById = db.prepare('DELETE FROM posts WHERE id = ?');
+
+  for (const badSlug of PRUNED_OFF_TOPIC_SLUGS) {
+    const row = findOffTopicPost.get(badSlug);
+    if (row) {
+      deletePostTagsByPostId.run(row.id);
+      deleteSocialByPostId.run(row.id);
+      deletePostById.run(row.id);
+      removedPaths.push(`/article/${row.slug}`, `/og/${row.slug}.png`, `/devto-cover/${row.slug}.png`);
+      if (row.category_slug) {
+        affectedCategorySlugs.add(`/category/${row.category_slug}`);
+      }
+    }
+  }
+
+  if (removedPaths.length > 0) {
+    db.prepare('DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM post_tags)').run();
+    pageCache.clear();
+    triggerSelectiveSectionPurge(['/', '/briefing', ...affectedCategorySlugs, ...removedPaths]);
+  }
 
   // Seed initial Social Distribution Queue entries
   const socialCount = db.prepare('SELECT COUNT(*) AS c FROM social_posts').get().c;

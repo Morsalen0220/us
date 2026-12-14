@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { db, publishDueScheduledPosts, safeJsonParse } from '../db/database.js';
+import { PRUNED_OFF_TOPIC_SLUGS } from '../db/seed.js';
 import { ADMIN_HINT_COOKIE } from '../middleware/authMiddleware.js';
 import { answerArticleQuestion } from '../utils/aiAssistant.js';
 import { pageCache } from '../utils/cache.js';
@@ -31,6 +32,7 @@ import {
 } from '../utils/seo.js';
 
 const router = express.Router();
+const PRUNED_OFF_TOPIC_SLUG_SET = new Set(PRUNED_OFF_TOPIC_SLUGS);
 
 const BASE_POST_SELECT = `
   SELECT p.*,
@@ -412,11 +414,25 @@ router.get('/', withCache(CACHE_20M), (req, res) => {
 
 router.get('/article/:slug', withCache(CACHE_30M), (req, res) => {
   const { settings, siteUrl, getRawAdHtml } = res.locals;
+  const slug = String(req.params.slug || '').trim();
+
+  if (PRUNED_OFF_TOPIC_SLUG_SET.has(slug)) {
+    res.setHeader('X-Robots-Tag', 'noindex, follow');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(410).render('public/404', {
+      seo: {
+        title: `Article Removed (410 Gone) — ${settings.site_name || 'TechHaven US'}`,
+        robots: 'noindex, follow'
+      },
+      jsonLdList: []
+    });
+  }
+
   const post = db.prepare(`
     ${BASE_POST_SELECT}
     WHERE p.slug = ? AND p.status = 'published'
     LIMIT 1
-  `).get(req.params.slug);
+  `).get(slug);
 
   if (!post) {
     return res.status(404).render('public/404', {
