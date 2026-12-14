@@ -9,6 +9,7 @@ import { slugify } from '../utils/seo.js';
 import { generateDraftSocialPosts } from '../utils/social.js';
 
 export const PRUNED_OFF_TOPIC_SLUGS = [
+  // Off-topic / non-tech posts
   'michael-caine-dies-at-93',
   'dylan-dreyer-today-show-news',
   'baylor-football-jeff-traylor-coach',
@@ -22,7 +23,18 @@ export const PRUNED_OFF_TOPIC_SLUGS = [
   'jcpl-outage-map-new-jersey',
   'ford-le-mans-hypercar-gt41',
   'octopus-energy-smart-prepay-fixes',
-  'chad-gbt-ai-chatgpt-guide'
+  'chad-gbt-ai-chatgpt-guide',
+  // Thin legacy demo seed articles (68-215 words) that should never re-appear on restart
+  'gta-6-gta-5-online-2026-roadmap-us-launch-pc-features',
+  'openai-google-gemini-2026-ai-agent-race-us-eu-tech',
+  'eu-ai-act-vs-us-tech-regulation-2026-startups-guide',
+  'pass-core-web-vitals-100-lighthouse-speed-tutorial',
+  'nvidia-rtx-50-series-vs-amd-rdna-4-4k-gaming-ai-benchmarks',
+  'zero-trust-security-guide-us-eu-remote-teams-passkeys',
+  '2026-flagship-smartphones-ai-laptops-buyers-guide',
+  'windows-11-macos-privacy-browsers-2026-speed-settings',
+  'robotics-solid-state-evs-quantum-milestones-2026',
+  'sqlite-to-postgresql-redis-cloudflare-r2-scaling-guide'
 ];
 
 const DEFAULT_SETTINGS = {
@@ -981,142 +993,8 @@ export async function seedDatabase() {
     insertRedirect.run(`/category/${mig.oldSlug}`, mig.redirectTo);
   }
 
-  // Upsert / enrich all 10 articles so every category has live WebP content + Article Page 2.0 fields
-  const primaryAuthor = db.prepare('SELECT id FROM users ORDER BY id ASC LIMIT 1').get();
-  const defaultAuthorId = primaryAuthor ? primaryAuthor.id : 1;
-
-  const insertMedia = db.prepare(`
-    INSERT INTO media (
-      filename, thumb_filename, url, thumb_url, original_name, original_format,
-      original_size, webp_size, width, height, title, alt_text, caption, description, uploaded_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const insertPost = db.prepare(`
-    INSERT INTO posts (
-      title, subtitle, slug, excerpt, content_md, content_html, toc_json,
-      category_id, author_id, status, region, is_featured, is_trending, is_breaking, is_editors_pick,
-      featured_image, featured_image_thumb, featured_image_width, featured_image_height,
-      featured_image_title, featured_image_alt, featured_image_caption, featured_image_description,
-      meta_title, meta_subtitle, meta_description, meta_tags, focus_keyword,
-      canonical_url, robots, key_takeaways_json, whats_new, fact_check_status,
-      last_fact_checked, official_sources_json, corrections_json,
-      reading_time, word_count, views, published_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'index, follow', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  for (const article of SEED_ARTICLES) {
-    const cat = db.prepare('SELECT id, name FROM categories WHERE slug = ?').get(article.categorySlug);
-    const categoryId = cat ? cat.id : null;
-    const categoryName = cat ? cat.name : 'Technology News';
-    const imageDescription = article.imageDescription || `${article.imageCaption} Detailed TechHaven US ${categoryName} editorial visual covering ${article.focus_keyword}.`;
-    const existingPost = db.prepare('SELECT id, key_takeaways_json, featured_image_description, featured_image FROM posts WHERE slug = ?').get(article.slug);
-
-    if (existingPost) {
-      // Enrich legacy v1 posts with v2 metadata cleanly without overwriting user edits if already populated
-      const hasTakeaways = existingPost.key_takeaways_json && existingPost.key_takeaways_json !== '[]';
-      if (!hasTakeaways) {
-        db.prepare(`
-          UPDATE posts SET
-            region = ?, is_breaking = ?, is_editors_pick = ?,
-            key_takeaways_json = ?, whats_new = ?, fact_check_status = ?,
-            last_fact_checked = ?, official_sources_json = ?, corrections_json = ?,
-            featured_image_description = CASE WHEN featured_image_description = '' THEN ? ELSE featured_image_description END
-          WHERE id = ?
-        `).run(
-          article.region,
-          article.is_breaking,
-          article.is_editors_pick,
-          JSON.stringify(article.key_takeaways || []),
-          article.whats_new || '',
-          article.fact_check_status || 'Fact-Checked',
-          article.last_fact_checked || '',
-          JSON.stringify(article.official_sources || []),
-          JSON.stringify(article.corrections || []),
-          imageDescription,
-          existingPost.id
-        );
-      } else if (!existingPost.featured_image_description) {
-        db.prepare('UPDATE posts SET featured_image_description = ? WHERE id = ?').run(imageDescription, existingPost.id);
-      }
-      if (existingPost.featured_image) {
-        db.prepare("UPDATE media SET description = ? WHERE url = ? AND description = ''").run(imageDescription, existingPost.featured_image);
-      }
-      continue;
-    }
-
-    const cover = await generateEditorialCoverWebp(article.slug, {
-      category: categoryName,
-      headline: article.coverHeadline,
-      kicker: article.kicker,
-      accentColor: article.accentColor,
-      secondaryColor: article.secondaryColor
-    });
-
-    insertMedia.run(
-      cover.filename,
-      cover.thumbFilename,
-      cover.url,
-      cover.thumbUrl,
-      `${article.slug}.svg`,
-      cover.originalFormat,
-      cover.originalSize,
-      cover.webpSize,
-      cover.width,
-      cover.height,
-      article.imageTitle,
-      article.imageAlt,
-      article.imageCaption,
-      imageDescription,
-      defaultAuthorId
-    );
-
-    const rendered = renderArticleContent(article.content_md);
-    const publishedAt = new Date(Date.now() - article.hoursAgo * 3600 * 1000).toISOString();
-    const views = 0;
-
-    const result = insertPost.run(
-      article.title,
-      article.subtitle,
-      slugify(article.slug),
-      article.excerpt,
-      article.content_md,
-      rendered.html,
-      JSON.stringify(rendered.toc),
-      categoryId,
-      defaultAuthorId,
-      article.region,
-      article.is_featured,
-      article.is_trending,
-      article.is_breaking,
-      article.is_editors_pick,
-      cover.url,
-      cover.thumbUrl,
-      cover.width,
-      cover.height,
-      article.imageTitle,
-      article.imageAlt,
-      article.imageCaption,
-      imageDescription,
-      article.meta_title,
-      article.meta_subtitle,
-      article.meta_description,
-      article.meta_tags,
-      article.focus_keyword,
-      JSON.stringify(article.key_takeaways || []),
-      article.whats_new || '',
-      article.fact_check_status || 'Fact-Checked',
-      article.last_fact_checked || '',
-      JSON.stringify(article.official_sources || []),
-      JSON.stringify(article.corrections || []),
-      rendered.readingTime,
-      rendered.wordCount,
-      views,
-      publishedAt
-    );
-
-    syncPostTags(Number(result.lastInsertRowid), article.meta_tags);
-  }
+  // Demo seed articles are permanently disabled so real editorial posts stay at the top
+  // and deleted demo posts are never re-inserted on server restart.
 
   // Seed AI Tools Directory
   const toolsCount = db.prepare('SELECT COUNT(*) AS c FROM ai_tools').get().c;
